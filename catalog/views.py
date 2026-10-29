@@ -1,6 +1,7 @@
 # Copyright (C) 2026  MIT - see LICENSE.md
 import io
 import re
+import tarfile
 import zipfile
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -365,9 +366,8 @@ def _normalized_obsid_list(values):
     return list(dict.fromkeys(selected))
 
 
-def _build_download_zip(selected_obsids, selected_categories):
-    """Create a zip archive of all matching TGCat files for the selected observations."""
-    archive_buffer = io.BytesIO()
+def _selected_download_file_entries(selected_obsids, selected_categories):
+    """Yield selected TGCat files and their archive-relative names."""
     selected_categories = set(selected_categories)
     allowed_types = {
         file_type.lower()
@@ -375,52 +375,69 @@ def _build_download_zip(selected_obsids, selected_categories):
         for file_type in DOWNLOAD_DATA_OPTIONS.get(category, [[], False])[0]
     }
 
-    # Individual data files in the database are already compressed
-    # so compressing again here would take a lot of time with only a few % gain of space.
-    # Default compression is ZIP_STORED, which is fast and does not recompress the files.
-    with zipfile.ZipFile(archive_buffer, mode="w") as archive:
-        for obsid in selected_obsids:
-            observations = list(
-                Observation.objects.filter(id=obsid)
-                .filter(reject="N")
-                .order_by("id")
+    for obsid in selected_obsids:
+        observations = list(
+            Observation.objects.filter(id=obsid).filter(reject="N").order_by("id").all()
+        )
+        for observation in observations:
+            file_rows = (
+                FileRecord.objects.filter(id=observation.id)
+                .filter(name="file")
+                .exclude(value__isnull=True)
+                .exclude(value="")
+                .order_by("arc", "type", "value")
                 .all()
             )
-            for observation in observations:
-                file_rows = (
-                    FileRecord.objects.filter(id=observation.id)
-                    .filter(name="file")
-                    .exclude(value__isnull=True)
-                    .exclude(value="")
-                    .order_by("arc", "type", "value")
-                    .all()
+            for row in file_rows:
+                file_type = str(getattr(row, "type", "") or "").strip().lower()
+                if not file_type or file_type not in allowed_types:
+                    continue
+
+                arc_name = str(getattr(row, "arc", "") or "").strip()
+                value_name = str(getattr(row, "value", "") or "").strip()
+                source_path = file_record_path(
+                    observation.id, file_type, value_name, arc_name
                 )
-                for row in file_rows:
-                    file_type = str(getattr(row, "type", "") or "").strip().lower()
-                    if not file_type or file_type not in allowed_types:
-                        continue
+                if source_path is None:
+                    continue
 
-                    arc_name = str(getattr(row, "arc", "") or "").strip()
-                    value_name = str(getattr(row, "value", "") or "").strip()
-                    source_path = file_record_path(
-                        observation.id, file_type, value_name, arc_name
-                    )
-                    if source_path is None:
-                        continue
+                archive_name = (
+                    f"obs_{getattr(observation, 'obsid', 'unknown')}_"
+                    f"tgid_{getattr(observation, 'id', 'unknown')}"
+                    f"/{source_path.name}"
+                )
+                yield source_path, archive_name
 
-                    archive_name = (
-                        f"obs_{getattr(observation, 'obsid', 'unknown')}_"
-                        f"tgid_{getattr(observation, 'id', 'unknown')}"
-                        f"/{source_path.name}"
-                    )
-                    archive.write(source_path, arcname=archive_name)
+
+def _build_download_archive(selected_obsids, selected_categories, archive_format="zip"):
+    """Create a zip or tar archive of all matching TGCat files for the selected observations."""
+    archive_buffer = io.BytesIO()
+    archive_format = archive_format.lower()
+
+    if archive_format == "tar":
+        with tarfile.open(fileobj=archive_buffer, mode="w") as archive:
+            for source_path, archive_name in _selected_download_file_entries(
+                selected_obsids, selected_categories
+            ):
+                archive.add(source_path, arcname=archive_name, recursive=False)
+    # Catches everything that's not "tar". Usually this means ZIP, but means
+    # it doesn't crash with a malicious archive_format value.
+    else:
+        # Individual data files in the database are already compressed
+        # so compressing again here would take a lot of time with only a few % gain of space.
+        # Default compression is ZIP_STORED, which is fast and does not recompress the files.
+        with zipfile.ZipFile(archive_buffer, mode="w") as archive:
+            for source_path, archive_name in _selected_download_file_entries(
+                selected_obsids, selected_categories
+            ):
+                archive.write(source_path, arcname=archive_name)
 
     archive_buffer.seek(0)
     return archive_buffer
 
 
 def download_selection(request):
-    """Render the bulk-download selection page or return a ZIP archive for the chosen groups."""
+    """Render the bulk-download selection page or return a ZIP/TAR archive for the chosen groups."""
     raw_obsids = (
         request.GET.getlist("obsids")
         + request.POST.getlist("obsids")
@@ -448,11 +465,21 @@ def download_selection(request):
                 },
             )
 
-        archive_buffer = _build_download_zip(selected_obsids, selected_categories)
-        response = HttpResponse(
-            archive_buffer.getvalue(), content_type="application/zip"
+        archive_format = request.POST.get("archive_format", "zip").lower()
+        if archive_format not in {"zip", "tar"}:
+            archive_format = "zip"
+
+        archive_buffer = _build_download_archive(
+            selected_obsids, selected_categories, archive_format
         )
-        response["Content-Disposition"] = 'attachment; filename="tgcat_selection.zip"'
+        content_type = (
+            "application/x-tar" if archive_format == "tar" else "application/zip"
+        )
+        extension = "tar" if archive_format == "tar" else "zip"
+        response = HttpResponse(archive_buffer.getvalue(), content_type=content_type)
+        response["Content-Disposition"] = (
+            f'attachment; filename="tgcat_selection.{extension}"'
+        )
         return response
 
     default_selected_categories = [

@@ -996,6 +996,76 @@ class CatalogSmokeTests(TestCase):
                     self.assertNotIn("obs_10_tgid_101/tgcid_101_evt2.fits", names)
 
     @patch("catalog.views.Source.objects.filter")
+    @patch("catalog.views.FileRecord.objects.filter")
+    @patch("catalog.views.Observation.objects.filter")
+    def test_bulk_download_tars_selected_file_groups(
+        self, mock_obs_filter, mock_file_filter, mock_source_filter
+    ):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            data_root = Path(tmp_dir)
+            (data_root / "arcA" / "arf").mkdir(parents=True)
+            (data_root / "arcA" / "lc").mkdir(parents=True)
+            (data_root / "arcA" / "evt2").mkdir(parents=True)
+            (data_root / "arcA" / "arf" / "tgcid_101_arf1.fits").write_bytes(b"arf")
+            (data_root / "arcA" / "lc" / "tgcid_101_lc1.fits").write_bytes(b"lc")
+            (data_root / "arcA" / "evt2" / "tgcid_101_evt2.fits").write_bytes(b"evt2")
+
+            observation = SimpleNamespace(
+                id=101,
+                obsid=10,
+                target="CAPELLA",
+                srcid=1944,
+                instrument="ACIS",
+                grating="NONE",
+                obi=1,
+                exposure=100.0,
+                date_obs=OBS_DATE,
+            )
+            mock_obs_filter.return_value.filter.return_value.order_by.return_value.all.return_value = [
+                observation
+            ]
+            mock_source_filter.return_value.first.return_value = SimpleNamespace(
+                srcid=1944,
+                source_name="CAPELLA",
+                simbad_ID="Capella",
+                ned_ID=None,
+            )
+            mock_file_filter.return_value.filter.return_value.exclude.return_value.exclude.return_value.order_by.return_value.all.return_value = [
+                SimpleNamespace(
+                    name="file", type="arf", value="arf1.fits", arc="arcA", size=3
+                ),
+                SimpleNamespace(
+                    name="file", type="lc", value="lc1.fits", arc="arcA", size=2
+                ),
+                SimpleNamespace(
+                    name="file", type="evt2", value="evt2.fits", arc="arcA", size=4
+                ),
+            ]
+
+            with patch("django.conf.settings.DATA_FILE_ROOT", new=data_root):
+                response = self.client.post(
+                    reverse("catalog:download_selection") + "?obsids=10",
+                    {"categories": ["ARF, RMF, PHA2", "light curves"], "archive_format": "tar"},
+                )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "application/x-tar")
+            self.assertIn(
+                'attachment; filename="tgcat_selection.tar"',
+                response["Content-Disposition"],
+            )
+            with tempfile.NamedTemporaryFile() as tmp_file:
+                tmp_file.write(response.content)
+                tmp_file.flush()
+                import tarfile
+
+                with tarfile.open(tmp_file.name, mode="r:") as archive:
+                    names = sorted(archive.getnames())
+                    self.assertIn("obs_10_tgid_101/tgcid_101_arf1.fits", names)
+                    self.assertIn("obs_10_tgid_101/tgcid_101_lc1.fits", names)
+                    self.assertNotIn("obs_10_tgid_101/tgcid_101_evt2.fits", names)
+
+    @patch("catalog.views.Source.objects.filter")
     @patch("catalog.views.Observation.objects.filter")
     @patch("catalog.views.FileRecord.objects.filter")
     def test_observation_detail_shows_preview_gallery(
