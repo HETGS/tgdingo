@@ -7,7 +7,7 @@ from bokeh.layouts import column, row
 from bokeh.models import Checkbox, CustomJS, Legend, LegendItem
 from bokeh.resources import CDN
 from sherpa import plot as sherpa_plot
-from sherpa.astro.io import read_arf, read_pha
+from sherpa.astro.io import DataPHA, read_arf, read_pha
 from sherpa.astro.plot import DataPHAPlot
 from sherpa.stats import Chi2Gehrels
 
@@ -20,7 +20,7 @@ from .bokeh_utils import (
     make_y_unit_select,
     reset_sherpa_bokeh_whisker_colors,
 )
-from .utils import file_record_path, format_observation_label
+from .utils import file_record_path, format_observation_label, obsid_has_multiple_obi
 
 __all__ = ["TG_PART", "render_spectral_plot_html"]
 
@@ -30,8 +30,12 @@ TG_PART = {1: "HEG", 2: "MEG", 3: "LEG"}
 
 @functools.lru_cache(maxsize=16)
 def load_spectra(tgcat_id):
-    """Load the response files associated with a PHA spectrum."""
-    spectra = []
+    """Load the PHA files and ARF files.
+
+    It does not load the RMF files and it does not return higher-order spectra,
+    only orders +/-1.
+    """
+    spectra = {}
 
     files = (
         FileRecord.objects.filter(id=tgcat_id)
@@ -84,8 +88,95 @@ def load_spectra(tgcat_id):
             arf = read_arf(str(arf_path))
             pha.set_response(arf, None, id=response_index)
 
-        spectra.append(pha)
+        spectra[(tg_part, tg_m)] = pha
     return spectra
+
+
+def coadd(phas: list[DataPHA]) -> DataPHA:
+    """Coadd multiple DataPHA objects into a single DataPHA object.
+
+    Parameters
+    ----------
+    phas : list[DataPHA]
+        List of DataPHA objects to coadd.
+
+    Returns
+    -------
+    DataPHA
+        Coadded DataPHA object.
+
+    Notes
+    -----
+    This function assumes that the input DataPHA objects have standard CIAO binning.
+
+    We don't need a general solution, only the following scenarios
+    LEG-1 / LEG + 1
+    HEG-1 / HEG + 1
+    MEG-1 / MEG + 1
+    HEG-1 / HEG + 1 / MEG-1 / MEG + 1
+    In all except the last scenario, the energy grid all the inputs matches.
+
+    """
+    if not phas:
+        raise ValueError("No DataPHA objects provided for coaddition.")
+
+    tg_parts = [pha.header.get("TG_PART") for pha in phas]
+    if not set(tg_parts) in [{1}, {2}, {3}, {1, 2}]:
+        raise ValueError(f"Unsupported combination of TG_PART values: {tg_parts}")
+
+    # Ensure all DataPHA objects have the same exposure time
+    exposure = phas[0].exposure
+    if not all(pha.exposure == exposure for pha in phas):
+        raise ValueError("All DataPHA objects must have the same exposure time.")
+
+    # Create a new DataPHA object for the coadded result
+    if set(tg_parts) == {1, 2}:
+        # HEG/MEG
+        # We will use the wider energy grid from the MEG (TG_PART=2).
+        # and bin the HEG data to match the MEG energy grid.
+        base_index = tg_parts.index(2)
+    else:
+        base_index = 0
+
+    coadded_pha = copy.deepcopy(phas[base_index])
+    combined_arf = copy.deepcopy(phas[base_index].get_arf(1))
+
+    # Check some of the simplifying assumptions
+    assert coadded_pha.counts is not None, "We assume all spectra contain data"
+    assert combined_arf is not None, "We assume the ARF is set"
+    assert combined_arf.dep is not None, "We assume the ARF has a valid data"
+
+    # Sum counts and combine ARFs
+    coadded_pha.counts[:] = 0
+    combined_arf.dep[:] = 0
+
+    for pha in phas:
+        # Check some of the simplifying assumptions
+        assert pha._response_ids == phas[base_index]._response_ids
+        assert pha.counts is not None, "We assume all spectra contain data"
+
+        # This could be unified, but for readability,
+        # we write out "bin HEG on MEG grid" separately.
+        # We also assume that HEG and MEG have standard CIAO binning,
+        # i.e. same number of bins and MEG is exactly twice the HEG bins.
+        if pha.header.get("TG_PART") == 1 and set(tg_parts) == {1, 2}:
+            binned_counts = pha.counts.reshape(-1, 2).sum(axis=1)
+            coadded_pha.counts[len(binned_counts) :] += binned_counts
+
+            for i in pha._response_ids:
+                binned_arf = pha.get_arf(i).dep.reshape(-1, 2).mean(axis=1)
+                combined_arf.dep[len(binned_arf) :] += binned_arf
+        else:
+            coadded_pha.counts += pha.counts
+            # All PHA are HRC or ACIS, so they all have either
+            # just one or multiple ARFs.
+            # Otherwise, assigning to an ARF that doesn't exist would be problematic.
+            for i in pha._response_ids:
+                combined_arf.dep += pha.get_arf(i).dep
+
+    coadded_pha.set_response(combined_arf, None)
+
+    return coadded_pha
 
 
 def render_spectral_plot_html(
@@ -106,116 +197,106 @@ def render_spectral_plot_html(
     as needed for some of the spectra (e.g. not HETG order -3).
     Instead, one
     """
+    sherpa_plot.set_backend("BokehBackend")
+    chi2 = Chi2Gehrels()
+    dataplot = DataPHAPlot()
     grouping_method, grouping_value = validate_grouping(grouping_method, grouping_value)
     if isinstance(observation_ids, int):
         observation_ids = [observation_ids]
-    observations = []
-    spectra = []
-    for observation_id in observation_ids:
-        observation = (
-            Observation.objects.filter(id=observation_id).filter(reject="N").first()
-        )
-        if observation is None:
-            raise ValueError(f"Observation {observation_id} was not found.")
-        observations.append(observation)
-        spectra.extend(
-            (observation, copy.deepcopy(pha)) for pha in load_spectra(observation_id)
-        )
-
-    if not spectra:
-        raise ValueError(
-            "No plottable spectra were found for the selected observations."
-        )
-    for _, pha in spectra:
-        pha.set_analysis(analysis)
-        if grouping_method in GROUPING_PARAMETER:
-            getattr(pha, grouping_method)(grouping_value)
-
-    sherpa_plot.set_backend("BokehBackend")
-    dataplot = DataPHAPlot()
-    legend_items = []
-    rendered_count = 0
-    # source id -> (ColumnDataSource, exposure in s) for all y data in the plot
-    y_source_exposure = {}
-    linked_whisker_ids = set()
+    observations = Observation.objects.filter(id__in=observation_ids).filter(reject="N")
+    unique_source = len({obs.srcid for obs in observations}) == 1
     multi_observation_plot = len(observations) > 1
-    observation_labels = {}
-    for observation in observations:
-        source = (
-            Source.objects.filter(srcid=observation.srcid).first()
-            if getattr(observation, "srcid", None) is not None
-            else None
-        )
-        observation_labels[observation.id] = format_observation_label(
-            observation, source.source_name
-        )
-    obs_titles = list(dict.fromkeys(observation_labels.values()))
-    plot_title = obs_titles[0] if len(obs_titles) == 1 else ", ".join(obs_titles)
 
-    chi2 = Chi2Gehrels()
-    for i, (observation, pha) in enumerate(spectra):
-        dataplot.prepare(pha, stat=chi2)
-        obs_title = observation_labels[observation.id]
-        part_name = TG_PART.get(int(pha.header["TG_PART"]), "Unknown")
-        tg_m = int(pha.header["TG_M"])
-        dataplot.title = plot_title
-        dataplot.plot(
-            label=(
-                f"{obs_title} {part_name} {tg_m}"
-                if multi_observation_plot
-                else f"{part_name} {tg_m}"
-            ),
-            linestyle="-",
-            marker=None,
-            overplot=i != 0,
-            xerrorbars=True,
-            yerrorbars=True,
-        )
-        # In Sherpa 4.19, the labels set in the plot() call above are not automatically added to the legend,
-        # so we manually add them here.
-        # This can be removed when Sherpa supports this.
-        figure_grid = sherpa_plot.backend.current_fig
-        figure = figure_grid.children[0][0]
-        renderers = figure.renderers[rendered_count:]
-        # TEMPORARY WORKAROUND: Sherpa/Bokeh currently assigns a default color to
-        # the `Whisker` glyphs, so the error bars do not match the plotted line.
-        # Reset the whisker colors here until the Sherpa bug is fixed.
-        reset_sherpa_bokeh_whisker_colors(figure)
-        rendered_count = len(figure.renderers)
-        dataset_whiskers = [
-            whisker
-            for whisker in collect_sherpa_bokeh_whisker_renderers(figure)
-            if whisker.id not in linked_whisker_ids
-        ]
-        linked_whisker_ids.update(whisker.id for whisker in dataset_whiskers)
-        if dataset_whiskers:
-            link_whisker_muting(
-                [r for r in renderers if hasattr(r, "muted")], dataset_whiskers
+    rendered_count = 0
+    first_plot = True
+    legend_items = []
+    linked_whisker_ids = set()
+    y_source_exposure = {}
+
+    for obs in observations:
+        source = Source.objects.filter(srcid=obs.srcid).first()
+        phas = load_spectra(obs.id)
+        if add_heg_meg:
+            assert add_plus_minus_orders
+        if add_heg_meg:
+            # implies add_plus_minus_orders is True
+            spec = {"": coadd([v for k, v in phas.items()])}
+        elif add_plus_minus_orders:
+            spec = {}
+            for part in (1, 2, 3):
+                speclist = [v for k, v in phas.items() if k[0] == part]
+                if speclist:
+                    # Check if there are any spectra for this part
+                    spec[TG_PART[part]] = coadd(speclist)
+        else:
+            spec = {f"{TG_PART[k[0]]} {k[1]}": v for k, v in phas.items()}
+
+        for name, pha in spec.items():
+            pha.set_analysis(analysis)
+            if grouping_method in GROUPING_PARAMETER:
+                getattr(pha, grouping_method)(grouping_value)
+            dataplot.prepare(pha, stat=chi2)
+            if multi_observation_plot:
+                obs_title = f"Obs {obs.id}"
+            else:
+                obs_title = ""
+            if obsid_has_multiple_obi(obs.obsid):
+                obs_title += f" (OBI {obs.obi})"
+            if not unique_source:
+                source = Source.objects.filter(srcid=obs.srcid).first()
+                assert source is not None
+                obs_title += f" {source.source_name}"
+            obs_title += f" {name}"
+            dataplot.plot(
+                label=obs_title,
+                linestyle="-",
+                marker=None,
+                overplot=not first_plot,
+                xerrorbars=True,
+                yerrorbars=True,
             )
-        # Remember which spectrum's exposure belongs to each new data source
-        # (lines: ``data_source``, error bars: ``Whisker.source``).
-        for node in collect_plot_renderers(
-            figure
-        ) + collect_sherpa_bokeh_whisker_renderers(figure):
-            node_source = getattr(node, "data_source", None) or getattr(
-                node, "source", None
-            )
-            if node_source is not None and node_source.id not in y_source_exposure:
-                y_source_exposure[node_source.id] = (
-                    node_source,
-                    getattr(pha, "exposure", None) or 1.0,
+            first_plot = False
+            # In Sherpa 4.19, the labels set in the plot() call above are not automatically added to the legend,
+            # so we manually add them here.
+            # This can be removed when Sherpa supports this.
+            figure_grid = sherpa_plot.backend.current_fig
+            figure = figure_grid.children[0][0]
+            renderers = figure.renderers[rendered_count:]
+            # TEMPORARY WORKAROUND: Sherpa/Bokeh currently assigns a default color to
+            # the `Whisker` glyphs, so the error bars do not match the plotted line.
+            # Reset the whisker colors here until the Sherpa bug is fixed.
+            reset_sherpa_bokeh_whisker_colors(figure)
+            rendered_count = len(figure.renderers)
+            dataset_whiskers = [
+                whisker
+                for whisker in collect_sherpa_bokeh_whisker_renderers(figure)
+                if whisker.id not in linked_whisker_ids
+            ]
+            linked_whisker_ids.update(whisker.id for whisker in dataset_whiskers)
+            if dataset_whiskers:
+                link_whisker_muting(
+                    [r for r in renderers if hasattr(r, "muted")], dataset_whiskers
                 )
-        legend_items.append(
-            LegendItem(
-                label=(
-                    f"{obs_title} {part_name} {tg_m}"
-                    if multi_observation_plot
-                    else f"{part_name} {tg_m}"
-                ),
-                renderers=renderers,
+            # Remember which spectrum's exposure belongs to each new data source
+            # (lines: ``data_source``, error bars: ``Whisker.source``).
+            for node in collect_plot_renderers(
+                figure
+            ) + collect_sherpa_bokeh_whisker_renderers(figure):
+                node_source = getattr(node, "data_source", None) or getattr(
+                    node, "source", None
+                )
+                if node_source is not None and node_source.id not in y_source_exposure:
+                    y_source_exposure[node_source.id] = (
+                        node_source,
+                        getattr(pha, "exposure", None) or 1.0,
+                    )
+            legend_items.append(
+                LegendItem(
+                    label=obs_title,
+                    renderers=renderers,
+                )
             )
-        )
-        # end manual legend workaround
+            # end manual legend workaround
 
     # Since the can't control the default Bokeh figure size from Sherpa,
     # we manually resize the figure here to a rectangular format that should work on most screens.
@@ -233,13 +314,16 @@ def render_spectral_plot_html(
         CustomJS(
             args={"whiskers": whisker_renderers},
             code="""
+                // Only visibility is toggled here; muting adjusts line_alpha, so a
+                // re-shown whisker keeps the muted/solid state of its dataset.
+                const show = cb_obj.active;
                 for (const renderer of whiskers) {
                     if (!renderer) continue;
                     if (typeof renderer.visible !== 'undefined') {
-                        renderer.visible = this.active;
+                        renderer.visible = show;
                     }
                     if (renderer.glyph && typeof renderer.glyph.visible !== 'undefined') {
-                        renderer.glyph.visible = this.active;
+                        renderer.glyph.visible = show;
                     }
                 }
             """,
@@ -273,5 +357,6 @@ def render_spectral_plot_html(
             figure.add_layout(figure_legend, "right")
             figure.legend.click_policy = "mute"
         plot_layout = figure
+    figure.title = "Spectra Plot"
     div, script = components(plot_layout)
     return f"{CDN.render_css()}{CDN.render_js()}{div}{script}"

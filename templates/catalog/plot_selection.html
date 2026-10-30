@@ -131,8 +131,15 @@
         }
       }
 
+      function syncPlusMinusCheckbox() {
+        if (!plusMinusOrders.checked) {
+          hegMeg.checked = false;
+        }
+      }
+
       methodSelect.addEventListener("change", updateGroupingFields);
       hegMeg.addEventListener("change", syncOrderCheckboxes);
+      plusMinusOrders.addEventListener("change", syncPlusMinusCheckbox);
       valueInput.addEventListener("input", () => {
         const isSnr = methodSelect.value === "group_snr";
         const number = Number(valueInput.value);
