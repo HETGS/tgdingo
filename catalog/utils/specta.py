@@ -19,7 +19,6 @@ from .bokeh_utils import (
     collect_plot_renderers,
     collect_sherpa_bokeh_whisker_renderers,
     link_whisker_muting,
-    make_y_unit_select,
     reset_sherpa_bokeh_whisker_colors,
 )
 from .utils import file_record_path, format_observation_label, obsid_has_multiple_obi
@@ -402,17 +401,13 @@ def render_spectral_plot_html(
     except (AttributeError, IndexError):
         y_axis, y_label = None, ""
 
-    y_sources = [entry[0] for entry in y_source_exposure.values()]
-    y_exposures = [entry[1] for entry in y_source_exposure.values()]
-    y_unit_select = make_y_unit_select(y_axis, y_sources, y_exposures, y_label)
-
     figure_legend = Legend(items=legend_items) if legend_items else None
     figure.toolbar_location = "above"
     for rendered_figure, _, _ in figure_grid.children:
         rendered_figure.width = 960
         rendered_figure.height = 540
 
-    widget_row = row(whisker_checkbox, y_unit_select)
+    widget_row = row(whisker_checkbox)
     try:
         plot_layout = column(widget_row, figure)
         if figure_legend is not None:

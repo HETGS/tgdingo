@@ -1,64 +1,12 @@
 # Copyright (C) 2026  MIT - see LICENSE.md
-from bokeh.models import CustomJS, Select
+from bokeh.models import CustomJS
 
-__all__ = ["collect_plot_renderers",
-           "collect_sherpa_bokeh_whisker_renderers",
-           "link_whisker_muting",
-           "make_y_unit_select",
-           "reset_sherpa_bokeh_whisker_colors"]
-
-
-def make_y_unit_select(y_axis, y_sources, y_exposures, y_label):
-    """Build the "Y unit" dropdown that rescales the y data in the browser.
-
-    Options: "sec" (as plotted, a rate per second), "ks" (rate per kilosecond,
-    values x1000) and "exposure" (values x exposure time, i.e. plain counts,
-    with the time unit dropped from the axis label).
-
-    ``y_sources`` are all ColumnDataSources holding y values (lines and error
-    bars); ``y_exposures`` holds the exposure in seconds of the spectrum that
-    each source belongs to. The original columns are cached in the browser so
-    switching back and forth never accumulates rounding errors.
-    """
-    select = Select(title="time:", value="sec", options=["sec", "ks", "exposure"])
-    select.js_on_change(
-        "value",
-        CustomJS(
-            args={
-                "axis": y_axis,
-                "sources": y_sources,
-                "exposures": [float(exposure) for exposure in y_exposures],
-                "base_y_label": y_label,
-            },
-            code="""
-                const unit = cb_obj.value;
-                if (unit === 'ks') {
-                    axis.axis_label = base_y_label.replace(/sec/g, 'ks');
-                } else if (unit === 'exposure') {
-                    axis.axis_label = base_y_label.replace(/\\/sec/g, '');
-                } else {
-                    axis.axis_label = base_y_label;
-                }
-
-                // Columns arrive in the browser as typed arrays, not Arrays.
-                sources.forEach((source, i) => {
-                    const scale = (unit === 'ks') ? 1000
-                        : (unit === 'exposure') ? exposures[i] : 1;
-                    if (!source.__tg_orig_y) source.__tg_orig_y = {};
-                    const orig = source.__tg_orig_y;
-                    const new_data = Object.assign({}, source.data);
-                    for (const key of ['y', 'lower', 'upper']) {
-                        const col = source.data[key];
-                        if (col == null || typeof col.length !== 'number') continue;
-                        if (!(key in orig)) orig[key] = Float64Array.from(col);
-                        new_data[key] = orig[key].map((v) => v * scale);
-                    }
-                    source.data = new_data;
-                });
-            """,
-        ),
-    )
-    return select
+__all__ = [
+    "collect_plot_renderers",
+    "collect_sherpa_bokeh_whisker_renderers",
+    "link_whisker_muting",
+    "reset_sherpa_bokeh_whisker_colors",
+]
 
 
 def reset_sherpa_bokeh_whisker_colors(figure):
