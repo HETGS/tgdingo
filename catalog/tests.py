@@ -502,20 +502,74 @@ class GroupingFormTests(SimpleTestCase):
 
 
 class CatalogSmokeTests(TestCase):
+    def tearDown(self):
+        from catalog.views import _resolve_name
+
+        _resolve_name.cache_clear()
+        super().tearDown()
+
     def test_home_page_loads(self):
         response = self.client.get(reverse("catalog:home"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "TGCat")
+        self.assertContains(response, 'action="/search/"')
+
+    @patch("catalog.views._search_results", return_value=[])
+    def test_last_search_link_survives_navigation_and_is_replaced_by_new_search(
+        self, mock_search_results
+    ):
+        response = self.client.get(
+            reverse("catalog:search_results") + "?q=cygnus&radius=0.5"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'href="/search/?q=cygnus&amp;radius=0.5"')
+        self.assertIn("tgdingo_last_search", response.cookies)
+        self.assertTrue(response.cookies["tgdingo_last_search"]["httponly"])
+
+        help_response = self.client.get(reverse("catalog:help"))
+        self.assertContains(
+            help_response, 'href="/search/?q=cygnus&amp;radius=0.5"'
+        )
+
+        self.client.get(reverse("catalog:search_results") + "?q=vega&radius=1.25")
+        replaced_response = self.client.get(reverse("catalog:help"))
+        self.assertContains(
+            replaced_response, 'href="/search/?q=vega&amp;radius=1.25"'
+        )
+        mock_search_results.assert_any_call("cygnus", 0.5)
+        mock_search_results.assert_any_call("vega", 1.25)
+
+    def test_invalid_last_search_cookie_falls_back_to_empty_results_page(self):
+        from catalog.search_state import LAST_SEARCH_COOKIE
+
+        self.client.cookies[LAST_SEARCH_COOKIE] = "invalid"
+        response = self.client.get(reverse("catalog:help"))
+        self.assertContains(response, 'href="/search/"')
+
+    @patch("catalog.views.SkyCoord.from_name")
+    def test_name_resolution_is_cached(self, mock_from_name):
+        from catalog.views import _resolve_name
+
+        expected_coord = SkyCoord(1, 2, unit=u.deg)
+        mock_from_name.return_value = expected_coord
+        _resolve_name.cache_clear()
+
+        first_result = _resolve_name("Cached Target")
+        second_result = _resolve_name("Cached Target")
+
+        self.assertIs(first_result, expected_coord)
+        self.assertIs(second_result, expected_coord)
+        mock_from_name.assert_called_once_with("Cached Target")
 
     @patch("catalog.views.Source.objects.filter")
     @patch("catalog.views.SkyCoord.from_name")
-    def test_home_page_search_loads(self, mock_from_name, mock_source_filter):
+    def test_search_results_page_loads(self, mock_from_name, mock_source_filter):
         mock_from_name.side_effect = ValueError("not found")
         mock_source_filter.return_value = FakeQuerySet([])
 
-        response = self.client.get(reverse("catalog:home") + "?q=cygnus")
+        response = self.client.get(reverse("catalog:search_results") + "?q=cygnus")
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Find targets and observations")
+        self.assertContains(response, "Search results")
         self.assertContains(response, "Showing matches for")
 
     def test_help_page_loads(self):
@@ -750,7 +804,7 @@ class CatalogSmokeTests(TestCase):
             reject="N",
         )
 
-        response = self.client.get(reverse("catalog:home") + "?q=873")
+        response = self.client.get(reverse("catalog:search_results") + "?q=873")
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "CAPELLA")
@@ -1208,7 +1262,7 @@ class CatalogSmokeTests(TestCase):
             ned_ID=None,
         )
 
-        response = self.client.get(reverse("catalog:home") + "?q=3")
+        response = self.client.get(reverse("catalog:search_results") + "?q=3")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["results"]), 4)
@@ -1267,7 +1321,7 @@ class CatalogSmokeTests(TestCase):
             ),
         ]
 
-        response = self.client.get(reverse("catalog:home") + "?q=7")
+        response = self.client.get(reverse("catalog:search_results") + "?q=7")
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "NGC 1234")
@@ -1292,7 +1346,7 @@ class CatalogSmokeTests(TestCase):
         ]
 
         response = self.client.get(
-            reverse("catalog:home") + "?q=165.45593,+-34.70856&radius=0.5"
+            reverse("catalog:search_results") + "?q=165.45593,+-34.70856&radius=0.5"
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1351,7 +1405,7 @@ class CatalogSmokeTests(TestCase):
             ),
         ]
 
-        response = self.client.get(reverse("catalog:home") + "?q=TW Hydrae")
+        response = self.client.get(reverse("catalog:search_results") + "?q=TW Hydrae")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
@@ -1386,7 +1440,7 @@ class CatalogSmokeTests(TestCase):
             ned_ID=None,
         )
 
-        response = self.client.get(reverse("catalog:home") + "?q=42")
+        response = self.client.get(reverse("catalog:search_results") + "?q=42")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["results"]), 1)
@@ -1445,7 +1499,7 @@ class CatalogSmokeTests(TestCase):
             ),
         ]
 
-        response = self.client.get(reverse("catalog:home") + "?q=433")
+        response = self.client.get(reverse("catalog:search_results") + "?q=433")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["results"]), 3)
@@ -1511,9 +1565,9 @@ class CatalogSmokeTests(TestCase):
         ]
         mock_from_name.return_value = SkyCoord(165.46625, -34.70473, unit=u.deg)
 
-        name_response = self.client.get(reverse("catalog:home") + "?q=TW Hydrae")
+        name_response = self.client.get(reverse("catalog:search_results") + "?q=TW Hydrae")
         coord_response = self.client.get(
-            reverse("catalog:home") + "?q=11+01+51.9053285064+-34+42+17.033218380"
+            reverse("catalog:search_results") + "?q=11+01+51.9053285064+-34+42+17.033218380"
         )
 
         self.assertEqual(name_response.status_code, 200)
@@ -1614,7 +1668,7 @@ class CatalogSmokeTests(TestCase):
         ]
 
         response = self.client.get(
-            reverse("catalog:home") + "?q=Target Without Observation"
+            reverse("catalog:search_results") + "?q=Target Without Observation"
         )
 
         self.assertEqual(response.status_code, 200)

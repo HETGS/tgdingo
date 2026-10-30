@@ -1,4 +1,5 @@
 # Copyright (C) 2026  MIT - see LICENSE.md
+import functools
 import io
 import re
 import tarfile
@@ -18,6 +19,7 @@ PREVIEW_IMAGE_ROOT = settings.PREVIEW_IMAGE_ROOT
 
 from .forms import GROUPING_PARAMETER, PlotSelectionForm
 from .models import FileRecord, Observation, Source
+from .search_state import remember_search, search_results_url
 from .utils.specta import render_spectral_plot_html
 from .utils.utils import (
     file_record_path,
@@ -239,6 +241,15 @@ def _coordinate_search_results(query, radius_deg: float = 0.1):
     return results
 
 
+@functools.lru_cache(maxsize=256)
+def _resolve_name(query):
+    """Resolve a catalog name once per process and cache success or failure."""
+    try:
+        return SkyCoord.from_name(query)
+    except (ValueError, TypeError, NameResolveError):
+        return None
+
+
 def _search_results(query: str, radius_deg: float = 0.1):
     """Search catalog sources and observations by name, coordinate, or obsid.
 
@@ -283,13 +294,11 @@ def _search_results(query: str, radius_deg: float = 0.1):
     except (AttributeError, TypeError, DatabaseError):
         pass
 
-    try:
-        resolved_coord = SkyCoord.from_name(query)
+    resolved_coord = _resolve_name(query)
+    if resolved_coord is not None:
         results.extend(
             _coordinate_search_results(resolved_coord, radius_deg=radius_deg)
         )
-    except (ValueError, TypeError, NameResolveError):
-        pass
 
     seen = set()
     deduplicated = []
@@ -308,31 +317,43 @@ def _search_results(query: str, radius_deg: float = 0.1):
     return deduplicated
 
 
-def home(request):
-    """Render the TGCat home page and execute the active search query.
-
-    Parameters
-    ----------
-    request : HttpRequest
-        Incoming request containing an optional ``q`` and ``radius``.
-
-    Returns
-    -------
-    HttpResponse
-        Home page with the search form and any matching catalog entries.
-    """
+def _search_context(request):
+    """Build the context for a catalog results page."""
     query = (request.GET.get("q") or "").strip()
     radius_raw = request.GET.get("radius")
     try:
         radius = float(radius_raw)
     except (TypeError, ValueError):
         radius = 0.1
-    results = _search_results(query, radius_deg=radius)
-    return render(
-        request,
-        "catalog/home.html",
-        {"query": query, "radius": radius, "results": results},
+    return {"query": query, "radius": radius, "results": _search_results(query, radius)}
+
+
+def home(request):
+    """Render the TGCat home page.
+
+    Parameters
+    ----------
+    request : HttpRequest
+        Incoming request.
+
+    Returns
+    -------
+    HttpResponse
+        Home page with the search form.
+    """
+    return render(request, "catalog/home.html")
+
+
+def search_results(request):
+    """Render catalog results for the submitted search query."""
+    context = _search_context(request)
+    context["last_search_url"] = search_results_url(
+        context["query"], context["radius"]
     )
+    response = render(request, "catalog/search_results.html", context)
+    if context["query"]:
+        remember_search(response, context["query"], context["radius"])
+    return response
 
 
 def help(request):
