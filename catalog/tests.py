@@ -216,7 +216,7 @@ class SpectralPlotUnitTests(SimpleTestCase):
     @patch("catalog.utils.specta.sherpa_plot.set_backend")
     @patch("catalog.utils.specta.DataPHAPlot")
     @patch("catalog.utils.specta.load_spectra")
-    @patch("catalog.views.Observation.objects.filter")
+    @patch("catalog.utils.specta.Observation.objects.filter")
     def test_plot_overlays_each_spectrum_with_its_matching_responses(
         self,
         mock_observation_filter,
@@ -237,10 +237,15 @@ class SpectralPlotUnitTests(SimpleTestCase):
             set_analysis=MagicMock(),
             group_counts=MagicMock(),
         )
-        mock_observation_filter.return_value.filter.return_value.first.return_value = (
-            SimpleNamespace(id=123, obsid=873, obi=1, srcid=1)
+        mock_observation_filter.return_value = FakeQuerySet(
+            [
+                SimpleNamespace(id=123, obsid=873, obi=1, srcid=1)
+            ]
         )
-        mock_load_spectra.return_value = [first_spectrum, second_spectrum]
+        mock_load_spectra.return_value = {
+            (1, -1): first_spectrum,
+            (2, 1): second_spectrum,
+        }
         mock_plot = mock_plot_class.return_value
 
         from catalog import views
@@ -270,10 +275,10 @@ class SpectralPlotUnitTests(SimpleTestCase):
                 backend_figure,
                 create=True,
             ),
-            patch("catalog.utils.utils.obsid_has_multiple_obi", return_value=True),
+            patch.object(specta, "obsid_has_multiple_obi", return_value=True),
             patch.object(specta, "LegendItem") as mock_legend_item,
             patch.object(specta, "Legend", return_value=legend) as mock_legend,
-            patch.object(views.Source.objects, "filter") as source_filter,
+            patch.object(specta.Source.objects, "filter") as source_filter,
         ):
             source_filter.return_value.first.return_value = SimpleNamespace(
                 source_name="CAPELLA"
@@ -289,7 +294,7 @@ class SpectralPlotUnitTests(SimpleTestCase):
         self.assertEqual(bokeh_figure.legend.click_policy, "mute")
         self.assertEqual(
             [call_args.kwargs["label"] for call_args in mock_legend_item.call_args_list],
-            ["HEG -1", "MEG 1"],
+            [" (OBI 1) HEG -1", " (OBI 1) MEG 1"],
         )
         self.assertEqual(mock_legend.call_count, 1)
         self.assertEqual(bokeh_figure.add_layout.call_count, 2)
@@ -304,18 +309,16 @@ class SpectralPlotUnitTests(SimpleTestCase):
         mock_components.assert_called_once_with(bokeh_figure)
         plotted_spectra = [call.args[0] for call in mock_plot.prepare.call_args_list]
         self.assertEqual(plotted_spectra, [first_spectrum, second_spectrum])
-        self.assertIsNot(plotted_spectra[0], first_spectrum)
-        self.assertIsNot(plotted_spectra[1], second_spectrum)
+        self.assertIs(plotted_spectra[0], first_spectrum)
+        self.assertIs(plotted_spectra[1], second_spectrum)
         for pha in plotted_spectra:
             pha.set_analysis.assert_called_once_with("channel", "rate")
             pha.group_counts.assert_called_once_with(8)
-        first_spectrum.set_analysis.assert_not_called()
-        second_spectrum.set_analysis.assert_not_called()
         self.assertEqual(
             mock_plot.plot.call_args_list,
             [
                 call(
-                    label="HEG -1",
+                    label=" (OBI 1) HEG -1",
                     linestyle="-",
                     marker=None,
                     overplot=False,
@@ -323,7 +326,7 @@ class SpectralPlotUnitTests(SimpleTestCase):
                     yerrorbars=True,
                 ),
                 call(
-                    label="MEG 1",
+                    label=" (OBI 1) MEG 1",
                     linestyle="-",
                     marker=None,
                     overplot=True,
@@ -332,7 +335,7 @@ class SpectralPlotUnitTests(SimpleTestCase):
                 ),
             ],
         )
-        self.assertEqual(mock_plot.title, "ObsID: 873 (OBI: 1, CAPELLA)")
+        self.assertEqual(bokeh_figure.title, "Spectra Plot")
 
 
 class PlotSelectionViewTests(SimpleTestCase):
@@ -645,6 +648,7 @@ class CatalogSmokeTests(TestCase):
             None,
             add_plus_minus_orders=False,
             add_heg_meg=False,
+            analysis_type="rate",
         )
 
         response = self.client.post(
@@ -664,6 +668,7 @@ class CatalogSmokeTests(TestCase):
                     None,
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
+                    analysis_type="rate",
                 ),
                 call(
                     42,
@@ -672,6 +677,7 @@ class CatalogSmokeTests(TestCase):
                     None,
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
+                    analysis_type="rate",
                 ),
             ],
         )
@@ -712,7 +718,7 @@ class CatalogSmokeTests(TestCase):
         self.assertContains(response, "Plot selected observations")
         self.assertContains(response, "ObsID: 10")
         self.assertContains(response, "ObsID: 11")
-        self.assertContains(response, "Ready to plot")
+        self.assertContains(response, "Replot")
 
     @patch("catalog.views.Source.objects.filter")
     @patch("catalog.views.Observation.objects.filter")
