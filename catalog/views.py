@@ -522,11 +522,13 @@ def plot_selection(request):
         form_is_valid = True
         cleaned_data = {
             "analysis": "wavelength",
+            "analysis_type": "rate",
             "grouping_method": "",
             "add_plus_minus_orders": False,
             "add_heg_meg": False,
         }
     analysis = cleaned_data.get("analysis", "wavelength")
+    analysis_type = cleaned_data.get("analysis_type") or "rate"
 
     plot_html = None
     plot_error = None
@@ -547,6 +549,7 @@ def plot_selection(request):
                 cleaned_data.get("group_value") if grouping_parameter else None,
                 add_plus_minus_orders=add_plus_minus_orders,
                 add_heg_meg=add_heg_meg,
+                analysis_type=analysis_type,
             )
         except Exception as exc:  # pragma: no cover - runtime-only safeguard
             plot_error = str(exc)

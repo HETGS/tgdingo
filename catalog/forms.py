@@ -56,6 +56,15 @@ class PlotSelectionForm(forms.Form):
         initial="wavelength",
         widget=forms.Select(attrs={"id": "analysis"}),
     )
+    analysis_type = forms.ChoiceField(
+        choices=(
+            ("rate", "counts/s"),
+            ("counts", "counts"),
+        ),
+        required=False,
+        initial="rate",
+        widget=forms.Select(attrs={"id": "analysis-type"}),
+    )
     grouping_method = forms.ChoiceField(
         choices=GROUPING_METHODS,
         required=False,

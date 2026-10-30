@@ -1,6 +1,7 @@
 # Copyright (C) 2026  MIT - see LICENSE.md
 import copy
 import functools
+from typing import Literal
 
 from bokeh.embed import components
 from bokeh.layouts import column, row
@@ -186,6 +187,7 @@ def render_spectral_plot_html(
     grouping_value=None,
     add_plus_minus_orders=False,
     add_heg_meg=False,
+    analysis_type: Literal["rate", "counts"] = "rate",
 ):
     """Render a Bokeh plot for selected TGCat observation rows.
 
@@ -232,7 +234,7 @@ def render_spectral_plot_html(
             spec = {f"{TG_PART[k[0]]} {k[1]}": v for k, v in phas.items()}
 
         for name, pha in spec.items():
-            pha.set_analysis(analysis)
+            pha.set_analysis(analysis, analysis_type)
             if grouping_method in GROUPING_PARAMETER:
                 getattr(pha, grouping_method)(grouping_value)
             dataplot.prepare(pha, stat=chi2)

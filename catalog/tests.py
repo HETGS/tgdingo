@@ -307,7 +307,7 @@ class SpectralPlotUnitTests(SimpleTestCase):
         self.assertIsNot(plotted_spectra[0], first_spectrum)
         self.assertIsNot(plotted_spectra[1], second_spectrum)
         for pha in plotted_spectra:
-            pha.set_analysis.assert_called_once_with("channel")
+            pha.set_analysis.assert_called_once_with("channel", "rate")
             pha.group_counts.assert_called_once_with(8)
         first_spectrum.set_analysis.assert_not_called()
         second_spectrum.set_analysis.assert_not_called()
@@ -353,6 +353,7 @@ class PlotSelectionViewTests(SimpleTestCase):
         self.assertEqual(get_response.status_code, 200)
         self.assertContains(get_response, "Selected: ObsID: 873 (CAPELLA)")
         self.assertContains(get_response, 'value="wavelength" selected')
+        self.assertContains(get_response, 'name="analysis_type"')
         self.assertContains(get_response, 'name="group_value"')
         self.assertContains(get_response, 'name="add_plus_minus_orders"')
         self.assertContains(get_response, 'name="add_heg_meg"')
@@ -360,7 +361,13 @@ class PlotSelectionViewTests(SimpleTestCase):
         self.assertNotContains(get_response, 'name="min"')
         self.assertNotContains(get_response, 'name="snr"')
         mock_render_plot.assert_called_once_with(
-            42, "wavelength", None, None, add_plus_minus_orders=False, add_heg_meg=False
+            42,
+            "wavelength",
+            None,
+            None,
+            add_plus_minus_orders=False,
+            add_heg_meg=False,
+            analysis_type="rate",
         )
 
         post_response = self.client.post(
@@ -378,6 +385,7 @@ class PlotSelectionViewTests(SimpleTestCase):
                     None,
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
+                    analysis_type="rate",
                 ),
                 call(
                     42,
@@ -386,6 +394,7 @@ class PlotSelectionViewTests(SimpleTestCase):
                     None,
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
+                    analysis_type="rate",
                 ),
             ],
         )
@@ -398,6 +407,7 @@ class PlotSelectionViewTests(SimpleTestCase):
                 "grouping_method": "group_snr",
                 "group_value": "0.75",
                 "add_heg_meg": "on",
+                "analysis_type": "counts",
             },
         )
         self.assertEqual(grouped_response.status_code, 200)
@@ -408,6 +418,7 @@ class PlotSelectionViewTests(SimpleTestCase):
             0.75,
             add_plus_minus_orders=True,
             add_heg_meg=True,
+            analysis_type="counts",
         )
 
         call_count = mock_render_plot.call_count
@@ -438,6 +449,7 @@ class PlotSelectionViewTests(SimpleTestCase):
             None,
             add_plus_minus_orders=False,
             add_heg_meg=False,
+            analysis_type="rate",
         )
 
 
