@@ -503,9 +503,9 @@ class GroupingFormTests(SimpleTestCase):
 
 class CatalogSmokeTests(TestCase):
     def tearDown(self):
-        from catalog.views import _resolve_name
+        from catalog.utils.search import resolve_name
 
-        _resolve_name.cache_clear()
+        resolve_name.cache_clear()
         super().tearDown()
 
     def test_home_page_loads(self):
@@ -514,7 +514,7 @@ class CatalogSmokeTests(TestCase):
         self.assertContains(response, "TGCat")
         self.assertContains(response, 'action="/search/"')
 
-    @patch("catalog.views._search_results", return_value=[])
+    @patch("catalog.utils.search.search_results", return_value=[])
     def test_last_search_link_survives_navigation_and_is_replaced_by_new_search(
         self, mock_search_results
     ):
@@ -546,23 +546,23 @@ class CatalogSmokeTests(TestCase):
         response = self.client.get(reverse("catalog:help"))
         self.assertContains(response, 'href="/search/"')
 
-    @patch("catalog.views.SkyCoord.from_name")
+    @patch("catalog.utils.search.SkyCoord.from_name")
     def test_name_resolution_is_cached(self, mock_from_name):
-        from catalog.views import _resolve_name
+        from catalog.utils.search import resolve_name
 
         expected_coord = SkyCoord(1, 2, unit=u.deg)
         mock_from_name.return_value = expected_coord
-        _resolve_name.cache_clear()
+        resolve_name.cache_clear()
 
-        first_result = _resolve_name("Cached Target")
-        second_result = _resolve_name("Cached Target")
+        first_result = resolve_name("Cached Target")
+        second_result = resolve_name("Cached Target")
 
         self.assertIs(first_result, expected_coord)
         self.assertIs(second_result, expected_coord)
         mock_from_name.assert_called_once_with("Cached Target")
 
     @patch("catalog.views.Source.objects.filter")
-    @patch("catalog.views.SkyCoord.from_name")
+    @patch("catalog.utils.search.SkyCoord.from_name")
     def test_search_results_page_loads(self, mock_from_name, mock_source_filter):
         mock_from_name.side_effect = ValueError("not found")
         mock_source_filter.return_value = FakeQuerySet([])
@@ -1328,7 +1328,7 @@ class CatalogSmokeTests(TestCase):
         self.assertContains(response, "NGC 5678")
         self.assertNotContains(response, "GENERIC TARGET")
 
-    @patch("catalog.views._coordinate_search_results")
+    @patch("catalog.utils.search.coordinate_search_results")
     def test_search_uses_coordinate_search_over_valid_sources(
         self, mock_coordinate_search_results
     ):
@@ -1449,6 +1449,54 @@ class CatalogSmokeTests(TestCase):
 
     @patch("catalog.views.Source.objects.filter")
     @patch("catalog.views.Observation.objects.filter")
+    def test_multiple_obsid_query_uses_observation_ids(
+        self, mock_obs_filter, mock_source_filter
+    ):
+        observations = [
+            SimpleNamespace(
+                id=101,
+                obsid=5,
+                srcid=77,
+                instrument="ACIS",
+                grating="NONE",
+                obi=1,
+                exposure=42.0,
+                date_obs=OBS_DATE,
+            ),
+            SimpleNamespace(
+                id=102,
+                obsid=6443,
+                srcid=78,
+                instrument="LETGS",
+                grating="HETG",
+                obi=1,
+                exposure=84.0,
+                date_obs=OBS_DATE,
+            ),
+        ]
+        mock_obs_filter.return_value.filter.return_value.order_by.return_value.all.return_value = observations
+        mock_source_filter.return_value.first.return_value = SimpleNamespace(
+            srcid=77, source_name="Target"
+        )
+
+        for query in ("5, 6443", "5 6443", "5,6443"):
+            with self.subTest(query=query):
+                response = self.client.get(
+                    reverse("catalog:search_results") + f"?q={query}"
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    {result["observation_id"] for result in response.context["results"]},
+                    {5, 6443},
+                )
+                self.assertEqual(
+                    mock_obs_filter.call_args.kwargs,
+                    {"obsid__in": [5, 6443]},
+                )
+
+    @patch("catalog.views.Source.objects.filter")
+    @patch("catalog.views.Observation.objects.filter")
     def test_same_obsid_with_different_obi_is_kept_as_separate_result(
         self, mock_obs_filter, mock_source_filter
     ):
@@ -1508,9 +1556,9 @@ class CatalogSmokeTests(TestCase):
             {1, 2, 3},
         )
 
-    @patch("catalog.views._coordinate_search_results")
-    @patch("catalog.views.SkyCoord.from_name")
-    @patch("catalog.views._parse_coordinate")
+    @patch("catalog.utils.search.coordinate_search_results")
+    @patch("catalog.utils.search.SkyCoord.from_name")
+    @patch("catalog.utils.search.parse_coordinate")
     @patch("catalog.views.Source.objects.filter")
     @patch("catalog.views.Observation.objects.filter")
     def test_name_search_matches_coordinate_search_for_tw_hydrae(
@@ -1590,7 +1638,7 @@ class CatalogSmokeTests(TestCase):
         mock_from_name.assert_called_once_with("TW Hydrae")
         self.assertGreaterEqual(mock_coordinate_search_results.call_count, 1)
 
-    @patch("catalog.views._parse_coordinate")
+    @patch("catalog.utils.search.parse_coordinate")
     @patch("catalog.views.Observation.objects.filter")
     @patch("catalog.views.Source.objects.filter")
     def test_coordinate_search_returns_all_obsids_for_same_target(
@@ -1649,15 +1697,15 @@ class CatalogSmokeTests(TestCase):
         )
 
         results = __import__(
-            "catalog.views", fromlist=["_coordinate_search_results"]
-        )._coordinate_search_results("11 01 51.90 -34 42 17.03", radius_deg=1.0)
+            "catalog.utils.search", fromlist=["coordinate_search_results"]
+        ).coordinate_search_results("11 01 51.90 -34 42 17.03", radius_deg=1.0)
 
         self.assertEqual(len(results), 3)
         self.assertEqual(
             {result["observation_id"] for result in results}, {5, 6443, 7435}
         )
 
-    @patch("catalog.views._search_results")
+    @patch("catalog.utils.search.search_results")
     def test_search_page_handles_missing_observation_id(self, mock_search_results):
         mock_search_results.return_value = [
             {
