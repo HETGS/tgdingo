@@ -126,6 +126,11 @@ if "TGDINGO_PREVIEW_IMAGE_ROOT" not in os.environ:
     raise ImproperlyConfigured(
         "Environment variable 'TGDINGO_PREVIEW_IMAGE_ROOT' is required."
     )
+if "TGDINGO_TEMPORARY_DATA" not in os.environ:
+    raise ImproperlyConfigured(
+        "Environment variable 'TGDINGO_TEMPORARY_DATA' is required."
+    )
 
 DATA_FILE_ROOT = Path(os.environ["TGDINGO_DATA_ROOT"])
 PREVIEW_IMAGE_ROOT = Path(os.environ["TGDINGO_PREVIEW_IMAGE_ROOT"])
+TEMPORARY_DATA = Path(os.environ["TGDINGO_TEMPORARY_DATA"])

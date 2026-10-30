@@ -208,6 +208,28 @@ nav a {
   font-size: 0.85rem;
 }
 
+.sky-map-panel {
+  margin-top: 1.5rem;
+  padding: 1.5rem;
+}
+
+.sky-map-panel h2 {
+  margin: 0;
+}
+
+.sky-map {
+  width: 100%;
+  margin-top: 1rem;
+  overflow-x: auto;
+}
+
+.sky-map svg {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+}
+
 .plot-controls {
   display: flex;
   align-items: center;

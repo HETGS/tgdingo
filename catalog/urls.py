@@ -7,6 +7,7 @@ app_name = "catalog"
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("sky-map/", views.sky_map, name="sky_map"),
     path("search/", views.search_results, name="search_results"),
     path("help/", views.help, name="help"),
     path("download-selection/", views.download_selection, name="download_selection"),

@@ -1,0 +1,18 @@
+{# Copyright (C) 2026  MIT - see LICENSE.md #}
+{% extends 'catalog/base.html' %}
+
+{% block title %}TGCat Sky Map{% endblock %}
+
+{% block content %}
+  <section class="sky-map-panel panel">
+    <p class="eyebrow">Catalog map</p>
+    <h1>Sky map of TGCat data</h1>
+    <p class="muted-note">Select a marker to search the catalog around that observation.</p>
+    <div class="sky-map" aria-label="Clickable Galactic-coordinate sky map">
+      {{ sky_map_svg|safe }}
+    </div>
+    <p class="muted-note">
+      The circles are larger than Chandra's field of view for display purposes.
+    </p>
+  </section>
+{% endblock %}

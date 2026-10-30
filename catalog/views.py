@@ -17,6 +17,7 @@ from .models import FileRecord, Observation, Source
 from .search_state import remember_search, search_results_url
 from .utils.specta import render_spectral_plot_html
 from .utils.search import search_context
+from .utils.sky_map import sky_map_svg
 from .utils.statistics import catalog_statistics
 from .utils.utils import (
     file_record_path,
@@ -68,6 +69,11 @@ def home(request):
         "catalog/home.html",
         {"catalog_statistics": catalog_statistics()},
     )
+
+
+def sky_map(request):
+    """Render the clickable Galactic-coordinate observation map."""
+    return render(request, "catalog/sky_map.html", {"sky_map_svg": sky_map_svg()})
 
 
 def search_results(request):

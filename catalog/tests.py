@@ -524,6 +524,14 @@ class CatalogSmokeTests(TestCase):
         self.assertContains(response, 'action="/search/"')
         mock_catalog_statistics.assert_called_once_with()
 
+    @patch("catalog.views.sky_map_svg", return_value="<svg></svg>")
+    def test_sky_map_page_loads(self, mock_sky_map):
+        response = self.client.get(reverse("catalog:sky_map"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Sky map")
+        self.assertContains(response, "larger than Chandra")
+        mock_sky_map.assert_called_once_with()
+
     @patch("catalog.utils.search.search_results", return_value=[])
     def test_last_search_link_survives_navigation_and_is_replaced_by_new_search(
         self, mock_search_results
