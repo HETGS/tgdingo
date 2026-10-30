@@ -163,14 +163,13 @@ nav a {
 
 .plot-controls select,
 .plot-controls input {
-  min-height: 42px;
-  min-width: 150px;
   padding: 0 0.75rem;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: white;
   color: var(--text);
   font: inherit;
+  max-width: 150px;
 }
 
 .plot-container {
