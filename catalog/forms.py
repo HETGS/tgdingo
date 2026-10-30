@@ -60,6 +60,8 @@ class PlotSelectionForm(forms.Form):
         choices=(
             ("rate", "counts/s"),
             ("counts", "counts"),
+            ("photon", "photons/cm²/s"),
+            ("erg", "erg/cm²/s"),
         ),
         required=False,
         initial="rate",

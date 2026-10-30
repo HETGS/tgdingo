@@ -3,6 +3,7 @@ import copy
 import functools
 from typing import Literal
 
+import numpy as np
 from bokeh.embed import components
 from bokeh.layouts import column, row
 from bokeh.models import Checkbox, CustomJS, Legend, LegendItem
@@ -180,6 +181,66 @@ def coadd(phas: list[DataPHA]) -> DataPHA:
     return coadded_pha
 
 
+from sherpa.utils.err import DataErr
+from typing import Literal
+from sherpa import plot as shplot
+from sherpa.astro import plot as aplot
+
+kev2erg = 1.602176634e-09
+
+
+class NaiveUnfoldedPHAPlot(aplot.DataPHAPlot):
+    """Plot a naively unfolded PHA dataset."""
+
+    histo_prefs = shplot.get_data_hist_prefs()
+    "The preferences for the plot."
+
+    def prepare(self, data, stat=None, unit: Literal["photon", "erg"] = "photon"):
+
+        # Some checks I might want ot porting this to Sherpa.
+        # For the data here, I know that the ARF is always set.
+        # if data.get_specresp() is None:
+        #    raise DataErr("noarf", data.name)
+
+        super().prepare(data, stat=stat)
+        analysis_setting = data.units, data.rate, data.plot_fac
+        try:
+            data.set_analysis(quantity="energy", type="rate", factor=0)
+
+            lo, hi = data._get_ebins(group=True)
+        finally:
+            data.units, data.rate, data.plot_fac = analysis_setting
+
+        emid = 0.5 * (lo + hi)
+        arf_value = np.zeros_like(emid)
+        for arf, rmf in data._responses.values():
+            if arf is None:
+                raise DataErr("noarf", data.name)
+            specresp = arf.get_dep()
+            elo, ehi = arf.get_indep()
+            arfmid = 0.5 * (elo + ehi)
+
+            # What arf value is representative for a given bin?
+            # One might be tempted to interpolate to the bin width or take the mean.
+            # But for a flat (or slowly varying) spectrum, most photons would come in the region
+            # of the highest effective area, so we use the maximum value
+            # of the arf in the bin.
+            # However, some photons might come from regions with lower arf, so this choice is
+            # systematically underestimating the flux.
+            for i in range(len(emid)):
+                mask = (arfmid >= lo[i]) & (arfmid < hi[i])
+                arf_value[i] += specresp[mask].max() if np.any(mask) else 0.0
+
+        self.y = self.y / arf_value
+        self.yerr = self.yerr / arf_value
+        self.ylabel = self.ylabel.replace("Counts", "Photons/cm²")
+
+        if unit.startswith("erg"):
+            self.y = self.y * emid * kev2erg
+            self.ylabel = self.ylabel.replace("Photons/cm²", "erg/cm²")
+            self.yerr = self.yerr * emid * kev2erg
+
+
 def render_spectral_plot_html(
     observation_ids,
     analysis="wavelength",
@@ -187,7 +248,7 @@ def render_spectral_plot_html(
     grouping_value=None,
     add_plus_minus_orders=False,
     add_heg_meg=False,
-    analysis_type: Literal["rate", "counts"] = "rate",
+    analysis_type: Literal["rate", "counts", "photon", "erg"] = "rate",
 ):
     """Render a Bokeh plot for selected TGCat observation rows.
 
@@ -201,7 +262,13 @@ def render_spectral_plot_html(
     """
     sherpa_plot.set_backend("BokehBackend")
     chi2 = Chi2Gehrels()
-    dataplot = DataPHAPlot()
+    extra_dataplot_arg = {}
+    if analysis_type in ("photon", "erg"):
+        dataplot = NaiveUnfoldedPHAPlot()
+        extra_dataplot_arg["unit"] = analysis_type
+        analysis_type = "rate"
+    else:
+        dataplot = DataPHAPlot()
     grouping_method, grouping_value = validate_grouping(grouping_method, grouping_value)
     if isinstance(observation_ids, int):
         observation_ids = [observation_ids]
@@ -237,7 +304,7 @@ def render_spectral_plot_html(
             pha.set_analysis(analysis, analysis_type)
             if grouping_method in GROUPING_PARAMETER:
                 getattr(pha, grouping_method)(grouping_value)
-            dataplot.prepare(pha, stat=chi2)
+            dataplot.prepare(pha, stat=chi2, **extra_dataplot_arg)
             if multi_observation_plot:
                 obs_title = f"Obs {obs.id}"
             else:
@@ -306,9 +373,7 @@ def render_spectral_plot_html(
     figure = figure_grid.children[0][0]
     whisker_renderers = []
     for plotted_figure, _, _ in figure_grid.children:
-        whisker_renderers.extend(
-            collect_sherpa_bokeh_whisker_renderers(plotted_figure)
-        )
+        whisker_renderers.extend(collect_sherpa_bokeh_whisker_renderers(plotted_figure))
 
     whisker_checkbox = Checkbox(label="Show error bars", active=True)
     whisker_checkbox.js_on_change(
@@ -359,6 +424,12 @@ def render_spectral_plot_html(
             figure.add_layout(figure_legend, "right")
             figure.legend.click_policy = "mute"
         plot_layout = figure
+
     figure.title = "Spectra Plot"
+    if "unit" in extra_dataplot_arg:
+        figure.title = (
+            "Unfolded spectrum for quicklook only. Not suitable for analysis."
+        )
+
     div, script = components(plot_layout)
     return f"{CDN.render_css()}{CDN.render_js()}{div}{script}"
