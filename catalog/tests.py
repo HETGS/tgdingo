@@ -508,11 +508,21 @@ class CatalogSmokeTests(TestCase):
         resolve_name.cache_clear()
         super().tearDown()
 
-    def test_home_page_loads(self):
+    @patch(
+        "catalog.views.catalog_statistics",
+        return_value={
+            "total_spectra": 0,
+            "unique_obsids": 0,
+            "unique_sources": 0,
+            "most_entries_source": None,
+        },
+    )
+    def test_home_page_loads(self, mock_catalog_statistics):
         response = self.client.get(reverse("catalog:home"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "TGCat")
         self.assertContains(response, 'action="/search/"')
+        mock_catalog_statistics.assert_called_once_with()
 
     @patch("catalog.utils.search.search_results", return_value=[])
     def test_last_search_link_survives_navigation_and_is_replaced_by_new_search(

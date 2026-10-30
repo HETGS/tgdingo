@@ -17,6 +17,7 @@ from .models import FileRecord, Observation, Source
 from .search_state import remember_search, search_results_url
 from .utils.specta import render_spectral_plot_html
 from .utils.search import search_context
+from .utils.statistics import catalog_statistics
 from .utils.utils import (
     file_record_path,
     obsid_has_multiple_obi,
@@ -62,7 +63,11 @@ def home(request):
     HttpResponse
         Home page with the search form.
     """
-    return render(request, "catalog/home.html")
+    return render(
+        request,
+        "catalog/home.html",
+        {"catalog_statistics": catalog_statistics()},
+    )
 
 
 def search_results(request):

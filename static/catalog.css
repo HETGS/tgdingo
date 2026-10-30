@@ -145,6 +145,14 @@ nav a {
   margin-top: 1.25rem;
 }
 
+.catalog-banner {
+  display: block;
+  width: min(500px, 100%);
+  height: auto;
+  margin: 1.25rem auto 0;
+  border-radius: 12px;
+}
+
 .search-form input {
   flex: 1 1 360px;
   min-height: 52px;
@@ -159,6 +167,45 @@ nav a {
 .search-form input:focus {
   outline: 2px solid rgba(30, 94, 168, 0.18);
   border-color: rgba(30, 94, 168, 0.45);
+}
+
+.catalog-statistics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.catalog-statistic {
+  padding: 1.25rem;
+}
+
+.statistic-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.statistic-value {
+  margin: 0.6rem 0 0;
+  color: var(--brand-dark);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.statistic-value-compact {
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.statistic-detail {
+  margin: 0.45rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .plot-controls {
@@ -428,6 +475,10 @@ button:hover:not(:disabled) {
 
   .search-form {
     flex-direction: column;
+  }
+
+  .catalog-statistics {
+    grid-template-columns: 1fr;
   }
 
   .search-form button {

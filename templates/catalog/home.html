@@ -1,5 +1,6 @@
 {# Copyright (C) 2026  MIT - see LICENSE.md #}
 {% extends 'catalog/base.html' %}
+{% load static %}
 
 {% block title %}TGCat Home{% endblock %}
 
@@ -10,13 +11,43 @@
       <h1>Find targets and observations</h1>
     </div>
 
+    <img class="catalog-banner" src="{% static 'TGCat_banner.png' %}" alt="TGCat catalog banner" />
+
     <form class="search-form" method="get" action="{% url 'catalog:search_results' %}">
       <input type="text" name="q" value="{{ query }}" placeholder="Search by object name, coordinates, or ObsID" />
       <button class="big-button" type="submit">Search</button>
       <div class="search-radius-row">
         <label for="radius">Radius (degrees) for cone searches</label>
-        <input id="radius" type="number" name="radius" min="0.01" step="0.01" value="{{ radius|default:0.1 }}" />
+        <input id="radius" type="number" name="radius" min="0" step="any" value="{{ radius|default:0.1 }}" />
       </div>
     </form>
+  </section>`
+
+  <section class="catalog-statistics" aria-label="Catalog statistics">
+    <article class="catalog-statistic panel">
+      <p class="statistic-label">Number of extractions</p>
+      <p class="statistic-value">{{ catalog_statistics.total_spectra }}</p>
+    </article>
+    <article class="catalog-statistic panel">
+      <p class="statistic-label">Unique ObsIDs</p>
+      <p class="statistic-value">{{ catalog_statistics.unique_obsids }}</p>
+    </article>
+    <article class="catalog-statistic panel">
+      <p class="statistic-label">Unique sources</p>
+      <p class="statistic-value">{{ catalog_statistics.unique_sources }}</p>
+    </article>
+    <article class="catalog-statistic panel">
+      <p class="statistic-label">Source with most entries</p>
+      {% if catalog_statistics.most_entries_source %}
+        <p class="statistic-value statistic-value-compact">
+          {{ catalog_statistics.most_entries_source.name }}
+        </p>
+        <p class="statistic-detail">
+          {{ catalog_statistics.most_entries_source.entries }} entries
+        </p>
+      {% else %}
+        <p class="statistic-value">-</p>
+      {% endif %}
+    </article>
   </section>
 {% endblock %}
