@@ -75,6 +75,25 @@ nav a {
   padding: 2rem 0 4rem;
 }
 
+.site-footer {
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.site-footer-inner {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  padding: 1.25rem 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.site-footer a {
+  color: var(--brand-dark);
+}
+
 .break {
     flex-basis: 100%;
     /* 2. Forces this element to take up the full row width */
