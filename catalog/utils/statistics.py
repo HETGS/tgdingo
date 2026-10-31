@@ -36,6 +36,6 @@ def catalog_statistics():
     return {
         "total_spectra": accepted_observations.count(),
         "unique_obsids": accepted_observations.values("obsid").distinct().count(),
-        "unique_sources": accepted_observations.values("srcid").distinct().count(),
+        "unique_sources": len(entries_by_source_name),
         "most_entries_source": most_entries_source,
     }
