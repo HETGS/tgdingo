@@ -112,6 +112,7 @@ nav a {
 .panel {
     padding-left: 2rem;
     padding-right: 2rem;
+    margin-top: 1rem;
 }
 
 .page-hero,
@@ -173,7 +174,6 @@ nav a {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
-  margin-top: 1.5rem;
 }
 
 .catalog-statistic {
