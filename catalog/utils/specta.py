@@ -16,6 +16,7 @@ from sherpa.stats import Chi2Gehrels
 from ..forms import GROUPING_PARAMETER, validate_grouping
 from ..models import FileRecord, Observation, Source
 from .bokeh_utils import (
+    add_range_sum_tool,
     collect_plot_renderers,
     collect_sherpa_bokeh_whisker_renderers,
     link_whisker_muting,
@@ -27,6 +28,14 @@ __all__ = ["TG_PART", "render_spectral_plot_html"]
 
 
 TG_PART = {1: "HEG", 2: "MEG", 3: "LEG"}
+
+# Placeholder titles for the box with the summed values in the selected range.
+RANGE_SUM_TITLES = {
+    "rate": "counts / s",
+    "counts": "counts",
+    "photon": "photons / cm² / s (estimate only, not suitable for analysis)",
+    "erg": "erg / cm² / s (estimate only, not suitable for analysis)",
+}
 
 
 @functools.lru_cache(maxsize=16)
@@ -262,6 +271,7 @@ def render_spectral_plot_html(
     sherpa_plot.set_backend("BokehBackend")
     chi2 = Chi2Gehrels()
     extra_dataplot_arg = {}
+    plot_analysis_type = analysis_type
     if analysis_type in ("photon", "erg"):
         dataplot = NaiveUnfoldedPHAPlot()
         extra_dataplot_arg["unit"] = analysis_type
@@ -280,6 +290,7 @@ def render_spectral_plot_html(
     legend_items = []
     linked_whisker_ids = set()
     y_source_exposure = {}
+    range_sum_datasets = []
 
     for obs in observations:
         source = Source.objects.filter(srcid=obs.srcid).first()
@@ -358,6 +369,13 @@ def render_spectral_plot_html(
                         node_source,
                         getattr(pha, "exposure", None) or 1.0,
                     )
+            line_renderers = [
+                r
+                for r in renderers
+                if type(getattr(r, "glyph", None)).__name__ == "Line"
+            ]
+            if line_renderers:
+                range_sum_datasets.append((obs_title, line_renderers[0].data_source))
             legend_items.append(
                 LegendItem(
                     label=obs_title,
@@ -407,6 +425,12 @@ def render_spectral_plot_html(
         rendered_figure.width = 960
         rendered_figure.height = 540
 
+    range_sum_box = add_range_sum_tool(
+        figure,
+        range_sum_datasets,
+        plot_analysis_type,
+        RANGE_SUM_TITLES.get(plot_analysis_type, "Sum in range"),
+    )
     widget_row = row(whisker_checkbox)
     try:
         plot_layout = column(widget_row, figure)
@@ -425,6 +449,9 @@ def render_spectral_plot_html(
         figure.title = (
             "Unfolded spectrum for quicklook only. Not suitable for analysis."
         )
+
+    if range_sum_box is not None:
+        plot_layout = column(plot_layout, range_sum_box)
 
     div, script = components(plot_layout)
     return f"{CDN.render_css()}{CDN.render_js()}{div}{script}"

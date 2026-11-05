@@ -6,14 +6,15 @@
 {% block content %}
   <section class="page-hero panel">
     <div>
-      <p class="eyebrow">Search help</p>
-      <h1>Example queries</h1>
+      <p class="eyebrow">Use TGCat</p>
+      <h1>Help</h1>
+      This pages explains how to use TGCat,
     </div>
-    <p class="muted-note">Use the search box on the home page with any of the examples below.</p>
   </section>
 
-  <section class="results-panel">
-    <div class="panel">
+  <section class="panel">
+      <h2>Example queries</h2>
+    <p>Use the search box on the home page with any of the examples below.</p>
       <ul class="help-list">
         <li><strong>TW Hydrae</strong> — target name search</li>
         <li><strong>165.45593, -34.70856</strong> — decimal coordinates</li>
@@ -23,8 +24,39 @@
         <li><strong>5 6443</strong> — multiple ObsIDs separated by spaces</li>
         <li><strong>NGC 1333</strong> — catalog object name</li>
       </ul>
-      <p class="muted-note">
+      <p>
         Lists of positive integers are interpreted as ObsIDs, other numbers as coordinate inputs.
-    </div>
+        </p>
   </section>
+
+<section class="panel">
+    <h2>Plotting</h2>
+    <p>Plots can be generated from the search results by selecting one or more datasets.</p>
+    <p>There are two sets of controls for plots in the plot window</p>
+
+    <h3>Settings that require replotting</h3>
+    <ul class="help-list">
+        <li><strong>X-axis units</strong></li>
+        <li><strong>Y-axis values</strong> - "counts" or "counts / s" display the values in the PHA spectra directly.
+            Because of the complexity of the response function, we cannot simply "unfold" the spectrum; the result
+            would be non-unique and model dependent. We can, however, do a "naive unfolding" by just dividing the
+            count rate by the ARF to convert to "photons / cm^2 / s" or "erg / cm^2 / s". While unsuitable for analysis,
+            this gives a physical scale for the data.</li>
+        <li><strong>Grouping method</strong> - "no grouping" shows the data as it is in the PHA file,
+            The other settings trigger a rebinning of the data, e.g. an minimum number of counts per bin or the fixed bin size.
+             <strong>more details on binning here</strong></li>
+        <li><strong>add +/- orders</strong> - the positive and negative orders can be combined into a single spectrum. While unsuitable for analysis, this often makes better looking plots.</li>
+        <li><strong>add HEG/MEG</strong> - the HEG and MEG spectra can be combined into a single spectrum. While unsuitable for analysis, this often makes better looking plots.</li>
+    </ul>
+
+    <h3>Settings that update the plot automatically</h3>
+    <ul class="help-list">
+        <li><strong>Show error bars</strong> - toggles the display of error bars on the plot</li>
+        <li><strong>pan, zoom, scroll</strong> - first three buttons on the plot toolbar on top right of plot.</li>
+        <li><strong>range (&lt;-&gt; tool)</strong> - allows the user to select a range of data estimate counts or fluxes in the area.</li>
+        <li><strong>reset</strong> - resets the plot to the original view</li>
+        <li><strong>save</strong> - saves the plot as a PNG file</li>
+        <li><strong>legend</strong> - click on the legend items to mute/unmute the corresponding spectra</li>
+    </ul>
+</section>
 {% endblock %}

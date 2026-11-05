@@ -1,9 +1,10 @@
 # Copyright (C) 2026  MIT - see LICENSE.md
-from bokeh.models import CustomJS
+from bokeh.models import CustomJS, Div, Range1d, RangeTool
 
 __all__ = [
     "collect_plot_renderers",
     "collect_sherpa_bokeh_whisker_renderers",
+    "add_range_sum_tool",
     "link_whisker_muting",
     "reset_sherpa_bokeh_whisker_colors",
 ]
@@ -179,3 +180,119 @@ def link_whisker_muting(line_renderers, whiskers):
     )
     for line_renderer in line_renderers:
         line_renderer.js_on_change("muted", callback)
+
+
+def add_range_sum_tool(figure, datasets, analysis_type, box_title, box_width=960):
+    """Add a ``RangeTool`` that sums the y values of each dataset in the selected x-range.
+
+    Parameters
+    ----------
+    figure : bokeh figure
+        Figure that receives the tool.
+    datasets : list of (str, ColumnDataSource)
+        Label and data source of each plotted step line. Sherpa plots a binned
+        spectrum as a step line, so ``x`` holds ``[lo0, hi0, lo1, hi1, ...]`` and
+        ``y`` holds the (repeated) value of each bin.
+    analysis_type : str
+        Sherpa analysis type. Except for ``"counts"``, y is a density per x unit
+        and is multiplied by the bin width before summing.
+    box_title : str
+        Title of the box that shows the results.
+
+    Returns
+    -------
+    Div
+        The box in which the sums are printed; the caller has to place it in the layout.
+    """
+    xs = [v for _, src in datasets for v in src.data["x"]]
+    if not xs:
+        return None
+    xmin, xmax = min(xs), max(xs)
+    width = xmax - xmin
+    x_range = Range1d(start=xmin + 0.4 * width, end=xmin + 0.6 * width)
+
+    box = Div(
+        text="",
+        width=box_width,
+        styles={
+            "border": "1px solid #888",
+            "padding": "4px 8px",
+            "font-size": "12px",
+        },
+    )
+    callback = CustomJS(
+        args={
+            "x_range": x_range,
+            "box": box,
+            "datasets": [{"label": label, "source": src} for label, src in datasets],
+            "title": box_title,
+            "multiply_width": analysis_type != "counts",
+        },
+        code="""
+            const lo = Math.min(x_range.start, x_range.end);
+            const hi = Math.max(x_range.start, x_range.end);
+            const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+            let html = `<b>${esc(title)}</b><br>` +
+                `x: ${lo.toPrecision(5)} &ndash; ${hi.toPrecision(5)}<br>`;
+            for (const ds of datasets) {
+                const x = ds.source.data['x'];
+                const y = ds.source.data['y'];
+                let total = 0;
+                // x holds the bin edges as (lo, hi) pairs, y repeats the bin value.
+                for (let i = 0; i + 1 < x.length; i += 2) {
+                    const mid = 0.5 * (x[i] + x[i + 1]);
+                    if (mid < lo || mid > hi) continue;
+                    const w = multiply_width ? Math.abs(x[i + 1] - x[i]) : 1;
+                    total += y[i] * w;
+                }
+                html += `${esc(ds.label)}: ${total.toPrecision(5)}<br>`;
+            }
+            box.text = html;
+        """,
+    )
+    x_range.js_on_change("start", callback)
+    x_range.js_on_change("end", callback)
+    tool = RangeTool(x_range=x_range)
+    # The tool starts deactivated: no overlay and no results until it is selected.
+    tool.overlay.visible = False
+    box.visible = False
+    figure.add_tools(tool)
+
+    # `active` is only a BokehJS property of the tool, so it is observed in JS.
+    on_toggle = CustomJS(
+        args={
+            "tool": tool,
+            "figure": figure,
+            "x_range": x_range,
+            "box": box,
+            "sum_callback": callback,
+        },
+        code="""
+            // Runs on the first range change of the figure, i.e. after the first layout.
+            if (tool.__tg_initialized) return;
+            tool.__tg_initialized = true;
+            // The toolbar activates the RangeTool by default; start deactivated.
+            tool.active = false;
+            tool.overlay.visible = false;
+            box.visible = false;
+            const update = () => {
+                if (tool.active) {
+                    const a = figure.x_range.start;
+                    const b = figure.x_range.end;
+                    const lo = Math.min(a, b);
+                    const span = Math.max(a, b) - lo;
+                    tool.overlay.visible = true;
+                    box.visible = true;
+                    x_range.setv({start: lo + 0.2 * span, end: lo + 0.8 * span});
+                    sum_callback.execute(x_range);
+                } else {
+                    tool.overlay.visible = false;
+                    box.visible = false;
+                }
+            };
+            tool.properties.active.change.connect(update);
+        """,
+    )
+    figure.x_range.js_on_change("start", on_toggle)
+    figure.x_range.js_on_change("end", on_toggle)
+    return box
