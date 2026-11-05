@@ -23,6 +23,21 @@
     </form>
   </section>
 
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('.search-form').forEach(function (form) {
+        form.querySelectorAll('input').forEach(function (input) {
+          input.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              form.requestSubmit();
+            }
+          });
+        });
+      });
+    });
+  </script>
+
   <section class="catalog-statistics" aria-label="Catalog statistics">
     <article class="catalog-statistic panel">
       <p class="statistic-label">Number of extractions</p>
