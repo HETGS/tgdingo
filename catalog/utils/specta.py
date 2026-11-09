@@ -16,6 +16,7 @@ from sherpa.stats import Chi2Gehrels
 from ..forms import GROUPING_PARAMETER, validate_grouping
 from ..models import FileRecord, Observation, Source
 from .bokeh_utils import (
+    add_axis_controls,
     add_range_sum_tool,
     collect_plot_renderers,
     collect_sherpa_bokeh_whisker_renderers,
@@ -431,7 +432,7 @@ def render_spectral_plot_html(
         plot_analysis_type,
         RANGE_SUM_TITLES.get(plot_analysis_type, "Sum in range"),
     )
-    widget_row = row(whisker_checkbox)
+    widget_row = row(whisker_checkbox, *add_axis_controls(figure), sizing_mode="fixed")
 
     plot_layout = column(widget_row, figure)
     figure.add_layout(figure_legend, "right")

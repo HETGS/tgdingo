@@ -1,10 +1,24 @@
 # Copyright (C) 2026  MIT - see LICENSE.md
-from bokeh.models import CustomJS, Div, Range1d, RangeTool
+from bokeh.models import (
+    BasicTicker,
+    BasicTickFormatter,
+    Checkbox,
+    CustomJS,
+    Div,
+    LinearScale,
+    LogScale,
+    LogTicker,
+    LogTickFormatter,
+    NumericInput,
+    Range1d,
+    RangeTool,
+)
 
 __all__ = [
     "collect_plot_renderers",
     "collect_sherpa_bokeh_whisker_renderers",
     "add_range_sum_tool",
+    "add_axis_controls",
     "link_whisker_muting",
     "reset_sherpa_bokeh_whisker_colors",
 ]
@@ -293,3 +307,95 @@ def add_range_sum_tool(figure, datasets, analysis_type, box_title, box_width=960
     figure.x_range.js_on_change("start", on_toggle)
     figure.x_range.js_on_change("end", on_toggle)
     return box
+
+
+def add_axis_controls(figure):
+    """Create log-axis checkboxes and min/max entry fields synced with the axes.
+
+    Returns a list of widgets: ``[x log, y log, x min, x max, y min, y max]``.
+    The fields follow the axis ranges (zoom, pan, reset) and typing a number in
+    a field sets the corresponding range limit.
+    """
+    widgets = {}
+    for dim in ("x", "y"):
+        rng = getattr(figure, f"{dim}_range")
+        axis = getattr(figure, f"{dim}axis")[0]
+        log_box = Checkbox(label=f"{dim} axis log", active=False)
+        low = NumericInput(title=f"{dim} min", mode="float", width=110)
+        high = NumericInput(title=f"{dim} max", mode="float", width=110)
+        widgets[dim] = (log_box, low, high)
+
+        args = {
+            "figure": figure,
+            "rng": rng,
+            "axis": axis,
+            "low": low,
+            "high": high,
+            "log_box": log_box,
+            "dim": dim,
+            "linear_scale": LinearScale(),
+            "log_scale": LogScale(),
+            "linear_ticker": BasicTicker(),
+            "log_ticker": LogTicker(),
+            "linear_formatter": BasicTickFormatter(),
+            "log_formatter": LogTickFormatter(),
+        }
+        # Keep the fields in sync with the axis range.
+        sync = CustomJS(
+            args=args,
+            code="""
+                // The range is first computed before the input widgets are
+                // rendered; setting a value then throws, and a later range
+                // update re-syncs.
+                try {
+                    if (rng.start != null && low.value !== rng.start) low.value = rng.start;
+                    if (rng.end != null && high.value !== rng.end) high.value = rng.end;
+                } catch (e) {}
+            """,
+        )
+        rng.js_on_change("start", sync)
+        rng.js_on_change("end", sync)
+
+        apply_fields = CustomJS(
+            args=args,
+            code="""
+                const log = log_box.active;
+                if (cb_obj === low && low.value != null && (!log || low.value > 0)) {
+                    rng.start = low.value;
+                }
+                if (cb_obj === high && high.value != null && (!log || high.value > 0)) {
+                    rng.end = high.value;
+                }
+            """,
+        )
+        low.js_on_change("value", apply_fields)
+        high.js_on_change("value", apply_fields)
+
+        toggle = CustomJS(
+            args=args,
+            code="""
+                const log = cb_obj.active;
+                if (log) {
+                    // A log axis needs a positive range.
+                    const end = rng.end > 0 ? rng.end : 1;
+                    if (!(rng.start > 0)) rng.start = end * 1e-6;
+                }
+                if (dim === "x") {
+                    figure.x_scale = log ? log_scale : linear_scale;
+                } else {
+                    figure.y_scale = log ? log_scale : linear_scale;
+                }
+                axis.ticker = log ? log_ticker : linear_ticker;
+                axis.formatter = log ? log_formatter : linear_formatter;
+            """,
+        )
+        log_box.js_on_change("active", toggle)
+
+    return [
+        widgets["x"][0],
+        widgets["y"][0],
+        widgets["x"][1],
+        widgets["x"][2],
+        widgets["y"][1],
+        widgets["y"][2],
+    ]
