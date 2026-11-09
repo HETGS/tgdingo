@@ -154,24 +154,21 @@ def collect_plot_renderers(figure):
     return plot_renderers
 
 
-def link_whisker_muting(line_renderers, whiskers):
+def link_whisker_muting(line_renderers, whiskers, checkbox):
     """Make error bars follow their line when it is muted via the legend.
 
-    Bokeh's ``Whisker`` has no ``muted`` state and cannot be part of a
-    ``LegendItem``, so clicking the legend (``click_policy="mute"``) only fades
-    the line. This callback fades the whiskers of the same dataset to the same
-    alpha Bokeh uses for muted lines (``muted_alpha`` default, 0.2) and restores
-    their original alpha when the line is un-muted.
+
+    Whiskers are only visible while their line is visible AND the "show error
+    bars" ``checkbox`` is active.
     """
     callback = CustomJS(
-        args={"whiskers": whiskers},
+        args={"whiskers": whiskers, "checkbox": checkbox},
         code="""
-            const muted = cb_obj.muted;
+            const visible = cb_obj.visible && checkbox.active;
             for (const whisker of whiskers) {
                 for (const obj of [whisker, whisker.upper_head, whisker.lower_head]) {
                     if (!obj) continue;
-                    if (obj.__tg_alpha === undefined) obj.__tg_alpha = obj.line_alpha;
-                    obj.line_alpha = muted ? 0.2 : obj.__tg_alpha;
+                    obj.visible = visible;
                 }
                 // Head (tee) property changes alone do not trigger a redraw.
                 whisker.change.emit();
@@ -179,7 +176,7 @@ def link_whisker_muting(line_renderers, whiskers):
         """,
     )
     for line_renderer in line_renderers:
-        line_renderer.js_on_change("muted", callback)
+        line_renderer.js_on_change("visible", callback)
 
 
 def add_range_sum_tool(figure, datasets, analysis_type, box_title, box_width=960):

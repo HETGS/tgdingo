@@ -288,6 +288,8 @@ def render_spectral_plot_html(
     rendered_count = 0
     first_plot = True
     legend_items = []
+    whisker_checkbox = Checkbox(label="Show error bars", active=True)
+    whisker_groups = []
     linked_whisker_ids = set()
     y_source_exposure = {}
     range_sum_datasets = []
@@ -353,9 +355,8 @@ def render_spectral_plot_html(
             ]
             linked_whisker_ids.update(whisker.id for whisker in dataset_whiskers)
             if dataset_whiskers:
-                link_whisker_muting(
-                    [r for r in renderers if hasattr(r, "muted")], dataset_whiskers
-                )
+                link_whisker_muting(renderers, dataset_whiskers, whisker_checkbox)
+                whisker_groups.append((renderers, dataset_whiskers))
             # Remember which spectrum's exposure belongs to each new data source
             # (lines: ``data_source``, error bars: ``Whisker.source``).
             for node in collect_plot_renderers(
@@ -388,28 +389,26 @@ def render_spectral_plot_html(
     # we manually resize the figure here to a rectangular format that should work on most screens.
     figure_grid = sherpa_plot.backend.current_fig
     figure = figure_grid.children[0][0]
-    whisker_renderers = []
-    for plotted_figure, _, _ in figure_grid.children:
-        whisker_renderers.extend(collect_sherpa_bokeh_whisker_renderers(plotted_figure))
-
-    whisker_checkbox = Checkbox(label="Show error bars", active=True)
     whisker_checkbox.js_on_change(
         "active",
         CustomJS(
-            args={"whiskers": whisker_renderers},
+            args={
+                "line_groups": [g[0] for g in whisker_groups],
+                "whisker_groups": [g[1] for g in whisker_groups],
+            },
             code="""
-                // Only visibility is toggled here; muting adjusts line_alpha, so a
-                // re-shown whisker keeps the muted/solid state of its dataset.
+                // An error bar is shown only if its line is visible and the box is checked
                 const show = cb_obj.active;
-                for (const renderer of whiskers) {
-                    if (!renderer) continue;
-                    if (typeof renderer.visible !== 'undefined') {
-                        renderer.visible = show;
+                whisker_groups.forEach((whiskers, i) => {
+                    const line_visible = line_groups[i].every(r => r.visible);
+                    const visible = show && line_visible;
+                    for (const whisker of whiskers) {
+                        for (const obj of [whisker, whisker.upper_head, whisker.lower_head]) {
+                            if (obj) obj.visible = visible;
+                        }
+                        whisker.change.emit();
                     }
-                    if (renderer.glyph && typeof renderer.glyph.visible !== 'undefined') {
-                        renderer.glyph.visible = show;
-                    }
-                }
+                });
             """,
         ),
     )
@@ -421,6 +420,7 @@ def render_spectral_plot_html(
 
     figure_legend = Legend(items=legend_items) if legend_items else None
     figure.toolbar_location = "above"
+    figure.toolbar.logo = None
     for rendered_figure, _, _ in figure_grid.children:
         rendered_figure.width = 960
         rendered_figure.height = 540
@@ -432,17 +432,11 @@ def render_spectral_plot_html(
         RANGE_SUM_TITLES.get(plot_analysis_type, "Sum in range"),
     )
     widget_row = row(whisker_checkbox)
-    try:
-        plot_layout = column(widget_row, figure)
-        if figure_legend is not None:
-            figure.add_layout(figure_legend, "right")
-            figure.legend.click_policy = "mute"
-    except (TypeError, ValueError):
-        figure.add_layout(whisker_checkbox, "above")
-        if figure_legend is not None:
-            figure.add_layout(figure_legend, "right")
-            figure.legend.click_policy = "mute"
-        plot_layout = figure
+
+    plot_layout = column(widget_row, figure)
+    figure.add_layout(figure_legend, "right")
+    figure.legend.click_policy = "hide"
+    figure.legend.title = "Click to hide/show"
 
     figure.title = "Spectra Plot"
     if "unit" in extra_dataplot_arg:
