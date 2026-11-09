@@ -1656,16 +1656,11 @@ class CatalogSmokeTests(TestCase):
         mock_from_name.assert_called_once_with("TW Hydrae")
         self.assertGreaterEqual(mock_coordinate_search_results.call_count, 1)
 
-    @patch("catalog.utils.search.parse_coordinate")
     @patch("catalog.views.Observation.objects.filter")
     @patch("catalog.views.Source.objects.filter")
     def test_coordinate_search_returns_all_obsids_for_same_target(
-        self, mock_source_filter, mock_obs_filter, mock_parse_coordinate
+        self, mock_source_filter, mock_obs_filter
     ):
-        mock_parse_coordinate.return_value = SkyCoord(
-            165.46625, -34.70473056, unit=u.deg
-        )
-
         source = SimpleNamespace(
             srcid=42,
             source_name="TW Hya",
@@ -1716,7 +1711,9 @@ class CatalogSmokeTests(TestCase):
 
         results = __import__(
             "catalog.utils.search", fromlist=["coordinate_search_results"]
-        ).coordinate_search_results("11 01 51.90 -34 42 17.03", radius_deg=1.0)
+        ).coordinate_search_results(
+            SkyCoord(165.46625, -34.70473056, unit=u.deg), radius_deg=1.0
+        )
 
         self.assertEqual(len(results), 3)
         self.assertEqual(

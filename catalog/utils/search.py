@@ -12,42 +12,45 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.coordinates.name_resolve import NameResolveError
 from django.db import DatabaseError
+import numpy as np
 
 from ..models import Observation, Source
 
 
 def parse_coordinate(value):
-    """Parse a user-supplied coordinate string into an Astropy SkyCoord."""
+    """Parse a user-supplied coordinate string into an Astropy SkyCoord.
+
+    The function attempts to parse the input string as a coordinate in various formats.
+    If the parsing is successful, it returns a SkyCoord object; otherwise, it returns None
+    to indicate that the input could not be interpreted as a valid coordinate.
+
+    The following formats are supported:
+    - Decimal degrees: "165.45593, -34.70856" or "165.45593 -34.70856"
+    - Sexagesimal: "11 01 51.90 -34 42 17.03" or "11:01:51 -34:42:17" or "11 01 -34 42"
+
+    In other words, if there are two tokens, they are interpreted as decimal degrees.
+    If there are 4 or 6 tokens, they are interpreted as sexagesimal coordinates.
+    """
     if value is None:
         return None
 
     text = re.sub(r"\s+", " ", value.strip())
-    text = re.sub(r":", " ", text)
+    text = text.replace(",", " ").replace(":", " ")
     if not text:
         return None
 
-    if "," in text:
-        parts = [part.strip() for part in text.split(",") if part.strip()]
-        if len(parts) == 2:
-            try:
-                return SkyCoord(parts[0], parts[1], unit=(u.deg, u.deg))
-            except (TypeError, ValueError, u.UnitsError):
-                pass
-
     tokens = text.split()
-    if len(tokens) == 2:
+    n_token = len(tokens)
+    if n_token == 2:
         try:
-            return SkyCoord(float(tokens[0]), float(tokens[1]), unit=u.deg)
-        except (TypeError, ValueError):
-            pass
-        try:
-            return SkyCoord(tokens[0], tokens[1], unit=(u.hourangle, u.deg))
+            return SkyCoord(tokens[0], tokens[1], unit=(u.deg, u.deg))
         except (TypeError, ValueError, u.UnitsError):
             pass
 
-    if len(tokens) >= 6:
-        ra_text = " ".join(tokens[:3])
-        dec_text = " ".join(tokens[3:6])
+    # examples for len=4: 11 01 -34 42, len=6: 11 01 51.90 -34 42 17.03, etc.
+    if n_token in [4, 6]:
+        ra_text = " ".join(tokens[: n_token // 2])
+        dec_text = " ".join(tokens[n_token // 2 :])
         try:
             return SkyCoord(ra_text, dec_text, unit=(u.hourangle, u.deg))
         except (TypeError, ValueError, u.UnitsError):
@@ -109,37 +112,28 @@ def observation_result_entries(observations, source=None):
     return results
 
 
-def source_observation_results(source):
-    """Build result records for all accepted observations attached to a source."""
-    matched_observations = list(
-        Observation.objects.filter(srcid=source.srcid)
-        .filter(reject="N")
-        .order_by("obsid")
-        .all()
-    )
-    return observation_result_entries(matched_observations, source=source)
-
-
-def coordinate_search_results(query, radius_deg: float = 0.1):
+def coordinate_search_results(coord: SkyCoord, radius_deg: float):
     """Return accepted observations within a radius of a coordinate."""
-    coord = query if isinstance(query, SkyCoord) else parse_coordinate(query)
     if coord is None:
-        return []
+        return []  # Should not happen, but just in case, better than crashing.
 
+    # "or" statement will get default in case radius_deg is None or not a number
     radius = float(radius_deg or 0.1)
+
     sources = list(Source.objects.filter(reject="N").order_by("srcid").all())
-    if not sources:
-        return []
 
     catalog = SkyCoord([s.ra for s in sources], [s.decl for s in sources], unit=u.deg)
+    srcids = np.array([s.srcid for s in sources])
     d2d = coord.separation(catalog)
     matches = d2d < radius * u.deg
 
-    results = []
-    for match_index, is_match in enumerate(matches):
-        if is_match:
-            results.extend(source_observation_results(sources[int(match_index)]))
-    return results
+    matching_observations = list(
+        Observation.objects.filter(srcid__in=list(srcids[matches]))
+        .filter(reject="N")
+        .order_by("id")
+        .all()
+    )
+    return observation_result_entries(matching_observations)
 
 
 @functools.lru_cache(maxsize=256)
@@ -168,8 +162,9 @@ def search_results(query: str, radius_deg: float = 0.1):
         )
         return observation_result_entries(matching_observations)
 
-    if parse_coordinate(query) is not None:
-        return coordinate_search_results(query, radius_deg=radius_deg)
+    coord = parse_coordinate(query)
+    if coord is not None:
+        return coordinate_search_results(coord, radius_deg=radius_deg)
 
     results = []
     try:
@@ -178,8 +173,14 @@ def search_results(query: str, radius_deg: float = 0.1):
             | Source.objects.filter(simbad_ID__icontains=query)
             | Source.objects.filter(ned_ID__icontains=query)
         )
-        for source in objects:
-            results.extend(source_observation_results(source))
+        srcids = [s.srcid for s in objects]
+        matching_observations = list(
+            Observation.objects.filter(srcid__in=list(srcids))
+            .filter(reject="N")
+            .order_by("id")
+            .all()
+        )
+        results = observation_result_entries(matching_observations)
     except (AttributeError, TypeError, DatabaseError):
         pass
 
