@@ -1,13 +1,13 @@
 {# Copyright (C) 2026  MIT - see LICENSE.md #}
 {% extends 'catalog/base.html' %}
 
-{% block title %}Observation {{ observation.obsid }}{% if show_obi and observation.obi is not None %} (OBI: {{ observation.obi }}){% endif %} | TGCat{% endblock %}
+{% block title %}Observation {{ observation.obsid }}{% if show_obi and observation.obi is not None %} (OBI: {{ observation.obi }}){% endif %} — {{ target_name }} | TGCat{% endblock %}
 
 {% block content %}
   <section class="detail-header panel">
     <div>
       <p class="eyebrow">Observation overview</p>
-      <h1>Observation {{ observation.obsid }}{% if show_obi and observation.obi is not None %} (OBI: {{ observation.obi }}){% endif %}</h1>
+      <h1>ObsID {{ observation.obsid }}{% if show_obi and observation.obi is not None %} (OBI: {{ observation.obi }}){% endif %} — {{ target_name }}</h1>
     </div>
     <div class="header-actions">
       <a class="button big-button" href="{% url 'catalog:plot_spectrum' %}?{% for tgcat_id in plot_tgcat_ids %}{% if not forloop.first %}&{% endif %}tgcat_ids={{ tgcat_id }}{% endfor %}">Plot</a>
@@ -84,16 +84,10 @@
       <p class="section-label">Preview images</p>
       <h2>Images linked to this observation</h2>
     </div>
-  </section>
 
-  {% for group in preview_images %}
-    <section class="panel">
-      <h3>{{ group.source_label }}</h3>
-      {% if group.obi is not None %}
-        <p class="section-label">OBI {{ group.obi }}</p>
-      {% endif %}
+  {% if preview_images %}
       <div class="preview-gallery">
-        {% for image in group.images %}
+        {% for image in preview_images %}
           <a
             class="preview-card-link"
             href="{% url 'catalog:preview_image' image.filename %}"
@@ -109,9 +103,9 @@
         {% endfor %}
       </div>
     </section>
-  {% empty %}
-    <section class="panel empty-state">
+  {% else %}
       <p class="muted-note">No preview images are available for this observation.</p>
-    </section>
-  {% endfor %}
+
+  {% endif %}
+</section>
 {% endblock %}

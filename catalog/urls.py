@@ -13,7 +13,7 @@ urlpatterns = [
     path("download-selection/", views.download_selection, name="download_selection"),
     path("plot-spectrum/", views.plot_selection, name="plot_spectrum"),
     path(
-        "observation/<slug:obsid_slug>/",
+        "observation/<int:tgcat_id>/",
         views.observation_detail,
         name="observation_detail",
     ),

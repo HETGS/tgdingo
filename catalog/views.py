@@ -1,6 +1,5 @@
 # Copyright (C) 2026  MIT - see LICENSE.md
 import io
-import re
 import tarfile
 import zipfile
 from pathlib import Path
@@ -398,47 +397,6 @@ def _preview_image_entries_for_observation(observation):
     return image_rows
 
 
-def _preview_images_by_source(obsid, requested_obi=None):
-    """Group preview images by source, optionally by OBI when the ObsID has multiple OBIs."""
-    queryset = (
-        Observation.objects.filter(obsid=obsid).filter(reject="N").order_by("obi", "id")
-    )
-    if requested_obi is not None:
-        queryset = queryset.filter(obi=requested_obi)
-
-    show_obi = obsid_has_multiple_obi(obsid)
-    rows = list(queryset.all())
-
-    groups = []
-    for observation in rows:
-        source = Source.objects.filter(srcid=observation.srcid).first()
-        source_label = source.source_name
-
-        images = _preview_image_entries_for_observation(observation)
-        if not images:
-            continue
-
-        obi = observation.obi if show_obi and observation.obi is not None else None
-        if obi is None:
-            groups.append({"source_label": source_label, "obi": None, "images": images})
-            continue
-
-        existing = next(
-            (
-                group
-                for group in groups
-                if group["source_label"] == source_label and group["obi"] == obi
-            ),
-            None,
-        )
-        if existing is not None:
-            existing["images"].extend(images)
-        else:
-            groups.append({"source_label": source_label, "obi": obi, "images": images})
-
-    return groups
-
-
 def preview_image(request, filename):
     """Serve a preview image from the configured PNG directory."""
     target = (PREVIEW_IMAGE_ROOT / filename).resolve()
@@ -448,44 +406,23 @@ def preview_image(request, filename):
     return FileResponse(target.open("rb"), content_type="image/png")
 
 
-def observation_detail(request, obsid_slug):
-    """Render a single accepted observation with metadata and product links.
-
-    Parameters
-    ----------
-    request : HttpRequest
-        Incoming request for a specific observation.
-    obsid_slug : str
-        ObsID, optionally suffixed with ``-<obi>`` to disambiguate multiple rows.
-
-    Returns
-    -------
-    HttpResponse
-        Observation detail page.
-
-    Raises
-    ------
-    Http404
-        If no accepted observation with the supplied ID exists.
-    """
-    match = re.fullmatch(r"(\d+)(?:-(\d+))?", str(obsid_slug).strip())
-    if match is None:
+def observation_detail(request, tgcat_id):
+    """Render a single accepted observation by TGCat row ID."""
+    observation = (
+        Observation.objects.filter(id=tgcat_id)
+        .filter(reject="N")
+        .order_by("obi", "id")
+        .first()
+    )
+    if observation is None:
         raise Http404("Observation not found.")
 
-    obsid = int(match.group(1))
-    requested_obi = int(match.group(2)) if match.group(2) is not None else None
-
+    obsid = observation.obsid
     queryset = (
         Observation.objects.filter(obsid=obsid)
         .filter(reject="N")
         .order_by("obi", "id")
     )
-    observation = (
-        queryset.first() if requested_obi is None else queryset.filter(obi=requested_obi).first()
-    )
-    if observation is None:
-        raise Http404("Observation not found.")
-
     applicable_tgcat_ids = list(queryset.values_list("id", flat=True))
     source = Source.objects.filter(srcid=observation.srcid).first()
     show_obi = obsid_has_multiple_obi(observation.obsid)
@@ -521,7 +458,7 @@ def observation_detail(request, obsid_slug):
         "exposure_ks": round(observation.exposure / 1000.0),
         "observation_date_iso": observation_date_iso,
         "notes_text": _as_plain_text(getattr(observation, "comments", None)),
-        "preview_images": _preview_images_by_source(obsid, requested_obi),
+        "preview_images": _preview_image_entries_for_observation(observation),
         "plot_tgcat_ids": applicable_tgcat_ids,
         "download_obsids": applicable_tgcat_ids,
     }

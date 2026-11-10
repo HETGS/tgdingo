@@ -59,15 +59,6 @@ def parse_coordinate(value):
     return None
 
 
-def observation_detail_slug(obsid, obi=None, obsid_counts=None):
-    """Return the canonical observation detail URL slug for a row."""
-    if obsid is None:
-        return ""
-    if obsid_counts is not None and obsid_counts.get(obsid, 0) > 1 and obi is not None:
-        return f"{obsid}-{obi}"
-    return str(obsid)
-
-
 def observation_result_entries(observations, source=None):
     """Convert observation records into deduplicated result dictionaries."""
     results = []
@@ -97,9 +88,6 @@ def observation_result_entries(observations, source=None):
                 "observation_id": observation.obsid,
                 "obi": observation.obi,
                 "show_obi": obsid_counts.get(observation.obsid, 0) > 1,
-                "detail_slug": observation_detail_slug(
-                    observation.obsid, observation.obi, obsid_counts
-                ),
                 "tgcat_id": observation.id,
                 "instrument": observation.instrument,
                 "grating": observation.grating,

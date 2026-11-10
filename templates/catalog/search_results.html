@@ -69,8 +69,8 @@
                     </td>
                     <td>{{ result.name }}</td>
                     <td data-order="{{ result.observation_id|default:0 }}">
-                      {% if result.observation_id and result.observation_id != "N/A" and result.detail_slug %}
-                        <a href="{% url 'catalog:observation_detail' result.detail_slug %}">
+                      {% if result.observation_id and result.observation_id != "N/A" and result.tgcat_id %}
+                        <a href="{% url 'catalog:observation_detail' result.tgcat_id %}">
                           {{ result.observation_id }}{% if result.show_obi and result.obi is not None %} (OBI: {{ result.obi }}){% endif %}
                         </a>
                       {% else %}
@@ -84,8 +84,8 @@
                     </td>
                     <td>{{ result.observation_date_iso|default:"Unknown" }}</td>
                     <td>
-                      {% if result.observation_id and result.observation_id != "N/A" and result.detail_slug %}
-                        <a class="button small-button" href="{% url 'catalog:observation_detail' result.detail_slug %}">View observation</a>
+                      {% if result.observation_id and result.observation_id != "N/A" and result.tgcat_id %}
+                        <a class="button small-button" href="{% url 'catalog:observation_detail' result.tgcat_id %}">Details</a>
                       {% endif %}
                     </td>
                   </tr>
