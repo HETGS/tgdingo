@@ -163,7 +163,7 @@ def search_results(query: str, radius_deg: float = 0.1):
         return observation_result_entries(matching_observations)
 
     coord = parse_coordinate(query)
-    if coord is not None:
+    if coord is not None and radius_deg > 0:
         return coordinate_search_results(coord, radius_deg=radius_deg)
 
     results = []

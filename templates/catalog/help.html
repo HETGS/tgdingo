@@ -25,11 +25,14 @@
         <li><strong>873</strong> — ObsID</li>
         <li><strong>5, 6443</strong> — multiple ObsIDs separated by commas</li>
         <li><strong>5 6443</strong> — multiple ObsIDs separated by spaces</li>
-        <li><strong>NGC 1333</strong> — catalog object name</li>
+        <li><strong>NGC 1333</strong> — substring match catalog object name. Name is also resolved by SIMBAD for a coordinate search.</li>
+        <li><strong>GC</strong> - substring match. Will match "NGC 1333", as well as "NGC 1399", but also an object listed as "Mrk 3" because its NED ID is "UGC 03426"</li>
       </ul>
       <p>
-        Lists of positive integers are interpreted as ObsIDs, other numbers as coordinate inputs.
-        </p>
+        Lists of positive integers are interpreted as ObsIDs, other numbers as coordinate inputs. Names are matched against any catalog names saved in TGCat (the TGCat name, the SIMBAD and the NED ID).
+        Names are also resolved by SIMBAD and a coordinate search around it is done. Set radius to 0 if that is not desired.
+    </p>
+    <p>A names </p>
   </section>
 
 <section class="panel">

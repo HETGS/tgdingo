@@ -21,6 +21,11 @@
         <input id="radius" type="number" name="radius" min="0" step="any" value="{{ radius|default:0.1 }}" />
       </div>
     </form>
+    <p class="muted-note">Search examples: "M31" (will match by string and by SIMBAD position),
+        "NGC" (matches any objects in TGCat with NGC in the name),
+        "12:34:56.7 -23:45:67.8" or "12 34 56.7 -23 45 67.8" (coordinates),
+        "5, 7431, 7435" (list of ObsIDs).
+        See <a href="{% url 'catalog:help' %}">documentation</a> for more examples.</p>
   </section>
 
   <script>
