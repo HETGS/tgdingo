@@ -371,6 +371,7 @@ class PlotSelectionViewTests(SimpleTestCase):
             add_plus_minus_orders=False,
             add_heg_meg=False,
             analysis_type="rate",
+            return_data_out=True,
         )
 
         post_response = self.client.post(
@@ -389,6 +390,7 @@ class PlotSelectionViewTests(SimpleTestCase):
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
                     analysis_type="rate",
+                    return_data_out=True,
                 ),
                 call(
                     42,
@@ -398,6 +400,7 @@ class PlotSelectionViewTests(SimpleTestCase):
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
                     analysis_type="rate",
+                    return_data_out=True,
                 ),
             ],
         )
@@ -422,7 +425,29 @@ class PlotSelectionViewTests(SimpleTestCase):
             add_plus_minus_orders=True,
             add_heg_meg=True,
             analysis_type="counts",
+            return_data_out=True,
         )
+
+        import tarfile
+        import zipfile
+
+        from astropy.table import Table
+
+        from catalog import views
+
+        zip_archive = views._build_plot_data_archive(
+            {"demo": Table({"x": [1, 2], "y": [3, 4]})}, "zip"
+        )
+        with zipfile.ZipFile(zip_archive, mode="r") as zf:
+            self.assertEqual(sorted(zf.namelist()), ["demo.ecsv"])
+            self.assertIn("x", zf.read("demo.ecsv").decode("utf-8"))
+
+        tar_archive = views._build_plot_data_archive(
+            {"demo": Table({"x": [1, 2], "y": [3, 4]})}, "tar"
+        )
+        with tarfile.open(fileobj=tar_archive, mode="r:") as tf:
+            self.assertEqual(sorted(tf.getnames()), ["demo.ecsv"])
+            self.assertIn("x", tf.extractfile("demo.ecsv").read().decode("utf-8"))
 
         call_count = mock_render_plot.call_count
         invalid_response = self.client.post(
@@ -453,6 +478,7 @@ class PlotSelectionViewTests(SimpleTestCase):
             add_plus_minus_orders=False,
             add_heg_meg=False,
             analysis_type="rate",
+            return_data_out=True,
         )
 
 
@@ -721,6 +747,7 @@ class CatalogSmokeTests(TestCase):
             add_plus_minus_orders=False,
             add_heg_meg=False,
             analysis_type="rate",
+            return_data_out=True,
         )
 
         response = self.client.post(
@@ -741,6 +768,7 @@ class CatalogSmokeTests(TestCase):
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
                     analysis_type="rate",
+                    return_data_out=True,
                 ),
                 call(
                     42,
@@ -750,6 +778,7 @@ class CatalogSmokeTests(TestCase):
                     add_plus_minus_orders=False,
                     add_heg_meg=False,
                     analysis_type="rate",
+                    return_data_out=True,
                 ),
             ],
         )

@@ -59,7 +59,11 @@
           </label>
           {{ plot_form.add_heg_meg.errors }}
         </div>
-        <button type="submit" class="big-button">Replot</button>
+        <div class="inline-button-group">
+          <button type="submit" class="big-button">Replot</button>
+          <button type="submit" name="download_format" value="zip">plot and download x/y as zip</button>
+          <button type="submit" name="download_format" value="tar">plot and download x/y as tar</button>
+        </div>
       </form>
       {% if plot_form.non_field_errors %}
         <div class="error-message">{{ plot_form.non_field_errors }}</div>
@@ -156,6 +160,47 @@
             : ""
         );
       });
+
+      const csrfToken = document.querySelector('input[name="csrfmiddlewaretoken"]')?.value || "";
+      const downloadButtons = plotForm.querySelectorAll('button[name="download_format"]');
+      for (const button of downloadButtons) {
+        button.addEventListener("click", async (event) => {
+          event.preventDefault();
+          const formData = new FormData(plotForm);
+          formData.set("download_format", button.value);
+
+          const response = await fetch(plotForm.action, {
+            method: "POST",
+            body: formData,
+            headers: {
+              "X-CSRFToken": csrfToken,
+            },
+          });
+
+          if (!response.ok) {
+            console.error("Failed to download plot data archive.");
+            return;
+          }
+
+          const blob = await response.blob();
+          const contentType = response.headers.get("Content-Type") || "";
+          const filenameMatch = (response.headers.get("Content-Disposition") || "").match(/filename\s*=\s*"?([^";]+)"?/i);
+          const filename = filenameMatch ? filenameMatch[1] : `spectral_plot_data.${button.value}`;
+          const href = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = href;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(href);
+
+          if (contentType.startsWith("application/zip") || contentType.startsWith("application/x-tar")) {
+            plotForm.requestSubmit();
+          }
+        });
+      }
+
       updateGroupingFields();
     }
   </script>

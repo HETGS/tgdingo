@@ -4,6 +4,7 @@ import functools
 from typing import Literal
 
 import numpy as np
+from astropy.table import Table
 from bokeh.embed import components
 from bokeh.layouts import column, row
 from bokeh.models import Checkbox, CustomJS, Legend, LegendItem
@@ -258,6 +259,7 @@ def render_spectral_plot_html(
     add_plus_minus_orders=False,
     add_heg_meg=False,
     analysis_type: Literal["rate", "counts", "photon", "erg"] = "rate",
+    return_data_out: bool = False,
 ):
     """Render a Bokeh plot for selected TGCat observation rows.
 
@@ -267,7 +269,6 @@ def render_spectral_plot_html(
     for significant speed-up:
     Currently, the pha is read first, and then looping over it, the arf is added
     as needed for some of the spectra (e.g. not HETG order -3).
-    Instead, one
     """
     sherpa_plot.set_backend("BokehBackend")
     chi2 = Chi2Gehrels()
@@ -295,14 +296,14 @@ def render_spectral_plot_html(
     y_source_exposure = {}
     range_sum_datasets = []
 
+    data_out = {}
+
     for obs in observations:
         source = Source.objects.filter(srcid=obs.srcid).first()
         phas = load_spectra(obs.id)
         if add_heg_meg:
             assert add_plus_minus_orders
-        if add_heg_meg:
-            # implies add_plus_minus_orders is True
-            spec = {"": coadd([v for k, v in phas.items()])}
+            spec = {"combined": coadd([v for k, v in phas.items()])}
         elif add_plus_minus_orders:
             spec = {}
             for part in (1, 2, 3):
@@ -329,6 +330,24 @@ def render_spectral_plot_html(
                 assert source is not None
                 obs_title += f" {source.source_name}"
             obs_title += f" {name}"
+
+            data_out[obs_title] = Table(
+                {
+                    "xlo": dataplot.xlo,
+                    "xhi": dataplot.xhi,
+                    "y": dataplot.y,
+                    "yerr": dataplot.yerr,
+                },
+                meta={
+                    "xlabel": dataplot.xlabel,
+                    "ylabel": dataplot.ylabel,
+                    "analysis": analysis,
+                    "analysis_type": analysis_type,
+                    "grouping_method": grouping_method,
+                    "grouping_value": grouping_value,
+                },
+            )
+
             dataplot.plot(
                 label=obs_title,
                 linestyle="-",
@@ -449,4 +468,7 @@ def render_spectral_plot_html(
         plot_layout = column(plot_layout, range_sum_box)
 
     div, script = components(plot_layout)
-    return f"{CDN.render_css()}{CDN.render_js()}{div}{script}"
+    html = f"{CDN.render_css()}{CDN.render_js()}{div}{script}"
+    if return_data_out:
+        return html, data_out
+    return html

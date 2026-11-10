@@ -188,6 +188,43 @@ def _build_download_archive(selected_obsids, selected_categories, archive_format
     return archive_buffer
 
 
+def _sanitize_archive_name(value):
+    """Convert a dataset label into a safe archive entry name."""
+    text = str(value or "spectrum")
+    cleaned = "".join(
+        ch if ch.isalnum() or ch in {"-", "_", "."} else "_" for ch in text
+    )
+    cleaned = cleaned.strip("._ ") or "spectrum"
+    return cleaned + ".ecsv"
+
+
+def _build_plot_data_archive(data_out, archive_format="zip"):
+    """Create a zip or tar archive of the plotted datasets as ECSV tables."""
+    archive_buffer = io.BytesIO()
+    archive_format = (archive_format or "zip").lower()
+
+    if archive_format == "tar":
+        with tarfile.open(fileobj=archive_buffer, mode="w") as archive:
+            for title, table in data_out.items():
+                filename = _sanitize_archive_name(title)
+                content = io.StringIO()
+                table.write(content, format="ascii.ecsv", overwrite=True)
+                payload = content.getvalue().encode("utf-8")
+                info = tarfile.TarInfo(filename)
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+    else:
+        with zipfile.ZipFile(archive_buffer, mode="w") as archive:
+            for title, table in data_out.items():
+                filename = _sanitize_archive_name(title)
+                content = io.StringIO()
+                table.write(content, format="ascii.ecsv", overwrite=True)
+                archive.writestr(filename, content.getvalue())
+
+    archive_buffer.seek(0)
+    return archive_buffer
+
+
 def download_selection(request):
     """Render the bulk-download selection page or return a ZIP/TAR archive for the chosen groups."""
     raw_obsids = (
@@ -281,9 +318,13 @@ def plot_selection(request):
         }
     analysis = cleaned_data.get("analysis", "wavelength")
     analysis_type = cleaned_data.get("analysis_type") or "rate"
+    download_format = (
+        request.POST.get("download_format") or request.GET.get("download_format")
+    )
 
     plot_html = None
     plot_error = None
+    data_out = {}
     if selected_tgcat_ids and form_is_valid:
         try:
             grouping_method = cleaned_data.get("grouping_method") or None
@@ -292,7 +333,7 @@ def plot_selection(request):
                 cleaned_data.get("add_plus_minus_orders", False)
             )
             add_heg_meg = bool(cleaned_data.get("add_heg_meg", False))
-            plot_html = render_spectral_plot_html(
+            render_result = render_spectral_plot_html(
                 selected_tgcat_ids[0]
                 if len(selected_tgcat_ids) == 1
                 else selected_tgcat_ids,
@@ -302,9 +343,28 @@ def plot_selection(request):
                 add_plus_minus_orders=add_plus_minus_orders,
                 add_heg_meg=add_heg_meg,
                 analysis_type=analysis_type,
+                return_data_out=True,
             )
+            if isinstance(render_result, tuple):
+                plot_html, data_out = render_result
+            else:
+                plot_html = render_result
         except Exception as exc:  # pragma: no cover - runtime-only safeguard
             plot_error = str(exc)
+
+    if download_format in {"zip", "tar"} and data_out:
+        archive_buffer = _build_plot_data_archive(data_out, download_format)
+        content_type = (
+            "application/x-tar" if download_format == "tar" else "application/zip"
+        )
+        extension = "tar" if download_format == "tar" else "zip"
+        response = HttpResponse(
+            archive_buffer.getvalue(), content_type=content_type
+        )
+        response["Content-Disposition"] = (
+            f'attachment; filename="spectral_plot_data.{extension}"'
+        )
+        return response
 
     return render(
         request,

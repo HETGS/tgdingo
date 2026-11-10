@@ -238,6 +238,13 @@ nav a {
   margin: 1rem 0;
 }
 
+.inline-button-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
 .plot-control-field {
   display: grid;
   gap: 0.35rem;
