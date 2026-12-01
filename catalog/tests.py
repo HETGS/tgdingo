@@ -994,7 +994,7 @@ class CatalogSmokeTests(TestCase):
             readmode="TIMED",
             datamode="FAINT",
             events=12345,
-            comments=b"Observation note with plain text output.",
+            comment=b"Observation note with plain text output.",
             ra=79.17237,
             decl=45.99796,
             ra_targ=79.17964,
@@ -1330,7 +1330,7 @@ class CatalogSmokeTests(TestCase):
                 readmode="TIMED",
                 datamode="FAINT",
                 events=12345,
-                comments=b"Observation note",
+                comment=b"Observation note",
                 ra=79.17237,
                 decl=45.99796,
                 ra_targ=79.17964,
@@ -1357,6 +1357,8 @@ class CatalogSmokeTests(TestCase):
                 )
 
             self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "Observation comment")
+            self.assertContains(response, "Observation note")
             self.assertContains(response, "Preview images")
             self.assertContains(response, "tgcid_6972_summary_flux_overview.png")
             self.assertContains(

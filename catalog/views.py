@@ -549,7 +549,7 @@ def observation_detail(request, tgcat_id):
         },
         "exposure_ks": round(observation.exposure / 1000.0),
         "observation_date_iso": observation_date_iso,
-        "notes_text": _as_plain_text(getattr(observation, "comments", None)),
+        "comment_text": _as_plain_text(getattr(observation, "comment", None)),
         "preview_images": _preview_image_entries_for_observation(observation),
         "plot_tgcat_ids": applicable_tgcat_ids,
         "download_obsids": applicable_tgcat_ids,
