@@ -339,8 +339,10 @@ button:hover:not(:disabled) {
 }
 
 #results-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
+  white-space: nowrap;
 }
 
 #results-table th,
@@ -358,6 +360,17 @@ button:hover:not(:disabled) {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: normal;
+}
+
+#results-table th .dt-column-title {
+  overflow-wrap: anywhere;
+}
+
+#results-table thead tr:nth-child(2) th {
+  padding-top: 0.25rem;
+  padding-bottom: 0.4rem;
+  text-align: center;
 }
 
 #results-table tbody tr:nth-child(even) {
@@ -366,6 +379,18 @@ button:hover:not(:disabled) {
 
 #results-table tbody tr:hover {
   background: #edf5ff;
+}
+
+.dt-scroll {
+  width: 100%;
+}
+
+.dt-buttons .dt-button {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  color: var(--text);
+  box-shadow: none;
 }
 
 .preview-gallery {

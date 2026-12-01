@@ -59,12 +59,19 @@
                   <th>Exposure</th>
                   <th>Observation date</th>
                   <th>Action</th>
+                  {% for column in additional_result_columns %}
+                    <th
+                      class="optional-column"
+                      data-column-key="{{ column.key }}"
+                      data-column-visible="{{ column.visible|yesno:'true,false' }}"
+                    >{{ column.label }}</th>
+                  {% endfor %}
                 </tr>
               </thead>
               <tbody>
                 {% for result in results %}
                   <tr data-obsid="{{ result.observation_id }}">
-                    <td>
+                    <td data-order="1">
                       <input type="checkbox" name="obsids" value="{{ result.tgcat_id|default:result.observation_id }}" />
                     </td>
                     <td>{{ result.name }}</td>
@@ -88,6 +95,9 @@
                         <a class="button small-button" href="{% url 'catalog:observation_detail' result.tgcat_id %}">Details</a>
                       {% endif %}
                     </td>
+                    {% for column in result.additional_columns %}
+                      <td>{{ column.value|default_if_none:"" }}</td>
+                    {% endfor %}
                   </tr>
                 {% endfor %}
               </tbody>
@@ -101,10 +111,16 @@
         {% endif %}
       </section>
     </form>
+    <form id="search-columns-form" method="post" action="{% url 'catalog:save_search_columns' %}">
+      {% csrf_token %}
+    </form>
   </section>
 
+  <link rel="stylesheet" href="https://cdn.datatables.net/3.1.4/css/dataTables.dataTables.min.css" />
+  <link rel="stylesheet" href="https://cdn.datatables.net/buttons/4.0.0/css/buttons.dataTables.min.css" />
   <link rel="stylesheet" href="https://cdn.datatables.net/columncontrol/2.1.2/css/columnControl.dataTables.min.css" />
   <script src="https://cdn.datatables.net/3.1.4/js/dataTables.min.js"></script>
+  <script src="https://cdn.datatables.net/buttons/4.0.0/js/dataTables.buttons.min.js"></script>
   <script src="https://cdn.datatables.net/columncontrol/2.1.2/js/dataTables.columnControl.min.js"></script>
   <script src="https://cdn.datatables.net/columncontrol/2.1.2/js/columnControl.dataTables.min.js"></script>
   <script>
@@ -114,6 +130,8 @@
       const plotButton = document.getElementById('plot-selection-button');
       const countLabel = document.getElementById('selection-count');
       const plotSelectionUrl = '{% url "catalog:plot_spectrum" %}';
+      const columnSettingsForm = document.getElementById('search-columns-form');
+      let table;
 
       function updateSelectionState() {
         const checked = Array.from(document.querySelectorAll('#results-table input[type="checkbox"]:checked'));
@@ -123,25 +141,81 @@
       }
 
       if (document.getElementById('results-table')) {
-        new DataTable('#results-table', {
+        const resultTable = document.getElementById('results-table');
+        const optionalVisibility = Array.from(
+          resultTable.querySelectorAll('th.optional-column')
+        ).map(function (header) {
+          return {
+            targets: header.cellIndex,
+            visible: header.dataset.columnVisible === 'true'
+          };
+        });
+        table = new DataTable('#results-table', {
           paging: true,
           pageLength: 25,
           searching: false,
+          scrollX: true,
           order: [[2, 'asc']],
           ordering: { indicators: false, handler: false },
           columnDefs: [
-            { orderable: false, targets: [0, 7] },
-            { type: 'num', targets: [2, 5] }
+            { type: 'num', targets: [0, 2, 5] },
+            { orderable: false, columnControl: [], targets: [7] },
+            ...optionalVisibility
           ],
-          columnControl: ['orderAsc', 'orderDesc'],
+          columnControl: {
+            target: 1,
+            content: ['order']
+          },
           language: { emptyTable: 'No matching catalog entries' },
-          layout: { topStart: 'pageLength' },
+          layout: {
+            topStart: {
+              buttons: [{
+                extend: 'colvis',
+                columns: 'th.optional-column',
+                text: 'Choose additional columns'
+              }]
+            },
+            topEnd: 'pageLength'
+          },
           "lengthMenu": [25, 100, 1000]
         });
+
+        function saveVisibleColumns() {
+          window.clearTimeout(saveVisibleColumns.timeout);
+          const formData = new FormData(columnSettingsForm);
+          table.columns('th.optional-column').every(function () {
+            if (this.visible()) {
+              formData.append('columns', this.header().dataset.columnKey);
+            }
+          });
+
+          saveVisibleColumns.timeout = window.setTimeout(function () {
+            fetch(columnSettingsForm.action, {
+              method: 'POST',
+              body: formData,
+              credentials: 'same-origin'
+            }).then(function (response) {
+              if (!response.ok) {
+                throw new Error('Column settings could not be saved.');
+              }
+            }).catch(function (error) {
+              countLabel.textContent = error.message;
+            });
+          }, 150);
+        }
+
+        table.on('column-visibility.dt', saveVisibleColumns);
       }
 
       document.querySelectorAll('#results-table input[type="checkbox"]').forEach(function (checkbox) {
         checkbox.addEventListener('change', updateSelectionState);
+        checkbox.addEventListener('change', function () {
+          const cellElement = checkbox.closest('td');
+          cellElement.dataset.order = checkbox.checked ? '0' : '1';
+          if (table) {
+            table.cell(cellElement).invalidate('dom').draw(false);
+          }
+        });
       });
 
       if (plotButton) {

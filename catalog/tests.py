@@ -590,6 +590,125 @@ class CatalogSmokeTests(TestCase):
         response = self.client.get(reverse("catalog:help"))
         self.assertContains(response, 'href="/search/"')
 
+    def test_optional_search_columns_are_validated_and_persisted_in_cookie(self):
+        from catalog.search_state import SEARCH_COLUMNS_COOKIE
+        from catalog.utils.search import ADDITIONAL_RESULT_COLUMN_KEYS
+
+        first_column = ADDITIONAL_RESULT_COLUMN_KEYS[0]
+        response = self.client.post(
+            reverse("catalog:save_search_columns"),
+            {"columns": [first_column, "not_a_column", first_column]},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"columns": [first_column]})
+        self.assertIn(SEARCH_COLUMNS_COOKIE, response.cookies)
+        self.assertTrue(response.cookies[SEARCH_COLUMNS_COOKIE]["httponly"])
+
+        self.client.cookies[SEARCH_COLUMNS_COOKIE] = response.cookies[
+            SEARCH_COLUMNS_COOKIE
+        ].value
+        search_result = {
+            "name": "Cygnus X-1",
+            "observation_id": 873,
+            "tgcat_id": 42,
+            "instrument": "ACIS",
+            "grating": "HETG",
+            "exposure": 1000.0,
+            "exposure_ks": 1,
+            "observation_date_iso": "2024-01-02 03:04:05",
+        }
+        with patch(
+            "catalog.utils.search.search_results", return_value=[search_result]
+        ):
+            page_response = self.client.get(
+                reverse("catalog:search_results") + "?q=cygnus"
+            )
+        selected_column = next(
+            column
+            for column in page_response.context["additional_result_columns"]
+            if column["key"] == first_column
+        )
+        self.assertTrue(selected_column["visible"])
+        self.assertContains(page_response, 'data-column-visible="true"')
+        self.assertContains(
+            page_response,
+            "https://cdn.datatables.net/3.1.4/css/"
+            "dataTables.dataTables.min.css",
+        )
+
+    @patch(
+        "catalog.utils.search._spectral_properties_by_observation",
+        return_value={
+            42: [
+                {
+                    "id": 42,
+                    "label": "heg_band",
+                    "wmid": 2.5,
+                    "count_rate": 0.25,
+                    "wlo": 2.0,
+                    "whi": 3.0,
+                    "err_count_rate": 0.01,
+                    "photon_flux": 0.1,
+                    "err_photon_flux": 0.01,
+                    "energy_flux": 0.2,
+                    "err_energy_flux": 0.02,
+                    "flag": False,
+                }
+            ]
+        },
+    )
+    def test_observation_results_include_all_optional_database_columns(
+        self, mock_spectral_properties
+    ):
+        from catalog.utils.search import (
+            ADDITIONAL_RESULT_COLUMN_KEYS,
+            observation_result_entries,
+        )
+
+        observation = SimpleNamespace(
+            id=42,
+            obsid=873,
+            obi=1,
+            srcid=7,
+            target="Capella",
+            pi="Example PI",
+            instrument="ACIS",
+            grating="HETG",
+            exposure=1000.0,
+            date_obs=OBS_DATE,
+        )
+        source = SimpleNamespace(srcid=7, source_name="CAPELLA")
+
+        result = observation_result_entries([observation], source=source)[0]
+        values = {
+            column["key"]: column["value"]
+            for column in result["additional_columns"]
+        }
+
+        self.assertEqual(
+            [column["key"] for column in result["additional_columns"]],
+            list(ADDITIONAL_RESULT_COLUMN_KEYS),
+        )
+        self.assertEqual(values["obsid_target"], "Capella")
+        self.assertEqual(values["spec_prop_heg_band_energy_flux"], "0.2")
+        self.assertEqual(values["spec_prop_heg_band_err_energy_flux"], "0.02")
+        self.assertEqual(values["spec_prop_heg_band_count_rate"], "0.25")
+        self.assertEqual(values["spec_prop_heg_band_err_count_rate"], "0.01")
+        self.assertNotIn("spec_prop_label", values)
+        mock_spectral_properties.return_value[42][0]["energy_flux"] = 3.55414e-13
+        formatted_result = observation_result_entries(
+            [observation], source=source
+        )[0]
+        formatted_values = {
+            column["key"]: column["value"]
+            for column in formatted_result["additional_columns"]
+        }
+        self.assertEqual(
+            formatted_values["spec_prop_heg_band_energy_flux"], "3.6e-13"
+        )
+        self.assertEqual(mock_spectral_properties.call_args_list, [call({42}), call({42})])
+
     @patch("catalog.utils.search.SkyCoord.from_name")
     def test_name_resolution_is_cached(self, mock_from_name):
         from catalog.utils.search import resolve_name
@@ -1373,7 +1492,10 @@ class CatalogSmokeTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "NGC 1234")
         self.assertContains(response, "NGC 5678")
-        self.assertNotContains(response, "GENERIC TARGET")
+        self.assertEqual(
+            {result["name"] for result in response.context["results"]},
+            {"NGC 1234", "NGC 5678"},
+        )
 
     @patch("catalog.utils.search.coordinate_search_results")
     def test_search_uses_coordinate_search_over_valid_sources(

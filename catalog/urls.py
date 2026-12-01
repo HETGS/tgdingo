@@ -9,6 +9,11 @@ urlpatterns = [
     path("", views.home, name="home"),
     path("sky-map/", views.sky_map, name="sky_map"),
     path("search/", views.search_results, name="search_results"),
+    path(
+        "search-columns/",
+        views.save_search_columns,
+        name="save_search_columns",
+    ),
     path("help/", views.help, name="help"),
     path("download-selection/", views.download_selection, name="download_selection"),
     path("plot-spectrum/", views.plot_selection, name="plot_spectrum"),

@@ -18,6 +18,7 @@ I suggest to only transfer reject='N' to the production site.
 
 from django.db import models
 
+
 class Source(models.Model):
     """Read-only catalog row for an astrophysical target."""
 
@@ -96,6 +97,29 @@ class Observation(models.Model):
     class Meta:
         managed = False
         db_table = "obsid"
+
+
+class SpecProperty(models.Model):
+    """Read-only spectral property rows associated with observations."""
+
+    # spec_prop has no primary key, but Django needs one field marked as a key
+    # for this unmanaged, read-only model.
+    id = models.IntegerField(primary_key=True)
+    label = models.CharField(max_length=20, blank=True, null=True)
+    wmid = models.FloatField(blank=True, null=True)
+    wlo = models.FloatField(blank=True, null=True)
+    whi = models.FloatField(blank=True, null=True)
+    count_rate = models.FloatField(blank=True, null=True)
+    err_count_rate = models.FloatField(blank=True, null=True)
+    photon_flux = models.FloatField(blank=True, null=True)
+    err_photon_flux = models.FloatField(blank=True, null=True)
+    energy_flux = models.FloatField(blank=True, null=True)
+    err_energy_flux = models.FloatField(blank=True, null=True)
+    flag = models.BooleanField(blank=True, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "spec_prop"
 
 
 class FileRecord(models.Model):

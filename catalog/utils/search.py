@@ -7,14 +7,201 @@ and request-context helpers used by the catalog search views.
 
 import functools
 import re
+from collections import defaultdict
+from datetime import date, datetime
 
+import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.coordinates.name_resolve import NameResolveError
-from django.db import DatabaseError
-import numpy as np
+from django.db import DatabaseError, connections, router
 
-from ..models import Observation, Source
+from ..models import Observation, Source, SpecProperty
+
+# Fields from ObsID that are always included in the search results
+FIXED_OBSERVATION_FIELDS = {
+    "obsid",
+    "instrument",
+    "grating",
+    "exposure",
+    "date_obs",
+}
+
+# The default is to offer all field in table "obsid",
+# but some fields are never used to meant to internal use only.
+EXCLUDED_OPTIONAL_OBSERVATION_FIELDS = {
+    "phase",
+    "period",
+    "dtycycle",
+    "zo_method",
+    "finzero_version",
+    "vv_sci",
+    "vv_date",
+    "reject",
+    "review",
+    "notes",
+    "grpflg",
+    "tgcat_version",
+    "proc_version",
+    "multiple_sources",
+    "extended",
+}
+
+
+# There are more bands in the table, but the list of choices is so long
+# that it is not practical to offer them all as optional columns.
+SELECTABLE_SPEC_PROPERTY_LABELS = {
+    "heg_band": "HEG band",
+    "meg_band": "MEG band",
+    "letgs_band": "LETGS band",
+    "letg_acis_band": "LETG/ACIS band",
+    "zeroth_order": "Zeroth order",
+    "Fe K": "Fe K",
+    "Ca19": "Ca XIX",
+    "Si14": "Si XIV",
+    "Si13": "Si XIII",
+    "Mg12": "Mg XII",
+    "Mg11": "Mg XI",
+    "Ne10": "Ne X",
+    "Ne9": "Ne IX",
+    "O8a": "O VIII",
+    "O7": "O VII",
+}
+
+
+SELECTABLE_SPEC_PROPERTY_FIELDS = {
+    "energy_flux": "flux",
+    "err_energy_flux": "flux error",
+    "count_rate": "rate",
+    "err_count_rate": "rate error",
+}
+
+OBSERVATION_COLUMN_LABELS = {
+    "id": "TGCat ID",
+    "qid": "Query ID",
+    "grpid": "Group ID",
+    "srcid": "Source ID",
+    "obi": "OBI",
+    "target": "Target",
+    "pi": "PI",
+    "detector_aimpoint": "Detector aimpoint",
+    "readmode": "Read mode",
+    "datamode": "Data mode",
+    "x": "X",
+    "y": "Y",
+    "ra": "RA",
+    "decl": "Declination",
+    "ra_targ": "Target RA",
+    "dec_targ": "Target declination",
+    "proc_date": "Processing date",
+    "events": "Events",
+    "windowed": "Windowed",
+    "extended": "Extended",
+    "multiple_sources": "Multiple sources",
+    "pileup": "Pileup",
+    "ciao_version": "CIAO version",
+    "caldb_version": "CALDB version",
+    "review": "Review",
+    "grpflg": "Group flag",
+    "comment": "Comment",
+}
+
+ADDITIONAL_RESULT_COLUMNS = (
+    *(
+        {
+            "key": f"obsid_{field.name}",
+            "field": field.name,
+            "table": "obsid",
+            "label": f"{OBSERVATION_COLUMN_LABELS.get(field.name, field.name)}",
+        }
+        for field in Observation._meta.concrete_fields
+        if field.name not in FIXED_OBSERVATION_FIELDS
+        and field.name not in EXCLUDED_OPTIONAL_OBSERVATION_FIELDS
+    ),
+    *(
+        {
+            "key": f"spec_prop_{label}_{field}",
+            "field": field,
+            "spec_label": label,
+            "table": "spec_prop",
+            "label": f"{label_display} {field_display}",
+        }
+        for label, label_display in SELECTABLE_SPEC_PROPERTY_LABELS.items()
+        for field, field_display in SELECTABLE_SPEC_PROPERTY_FIELDS.items()
+    ),
+)
+ADDITIONAL_RESULT_COLUMN_KEYS = tuple(
+    column["key"] for column in ADDITIONAL_RESULT_COLUMNS
+)
+
+
+def _display_value(value):
+    """Convert a database value to stable, readable table text."""
+    if value is None:
+        return ""
+    if isinstance(value, (datetime, date)):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
+def _spectral_properties_by_observation(observation_ids):
+    """Load all spectral-property rows with one query for the result set."""
+    properties_by_observation = defaultdict(list)
+    if not observation_ids:
+        return properties_by_observation
+
+    database = router.db_for_read(SpecProperty)
+    if (
+        SpecProperty._meta.db_table
+        not in connections[database].introspection.table_names()
+    ):
+        return properties_by_observation
+
+    fields = [field.name for field in SpecProperty._meta.concrete_fields]
+    rows = SpecProperty.objects.filter(id__in=observation_ids).values(*fields)
+    for row in rows:
+        properties_by_observation[row["id"]].append(row)
+    return properties_by_observation
+
+
+def _spec_property_value(rows, label, field_name):
+    """Return one spectral-property field for the requested label."""
+    row = next((row for row in rows if row.get("label") == label), None)
+    if row is None:
+        return ""
+    value = row.get(field_name)
+    if isinstance(value, (int, float)):
+        if value != 0 and abs(value) < 1e-4:
+            return f"{value:.1e}"
+        return f"{value:.2g}"
+    return _display_value(value)
+
+
+def _additional_result_values(observation, spectral_properties):
+    """Build every optional output value for a search result."""
+    properties = spectral_properties.get(observation.id, [])
+    values = []
+    for column in ADDITIONAL_RESULT_COLUMNS:
+        if column["table"] == "obsid":
+            value = _display_value(getattr(observation, column["field"], None))
+        else:
+            value = _spec_property_value(
+                properties, column["spec_label"], column["field"]
+            )
+        values.append({"key": column["key"], "value": value})
+    return values
+
+
+def complete_additional_result_values(results):
+    """Ensure externally produced result dictionaries have a complete column shape."""
+    for result in results:
+        result.setdefault(
+            "additional_columns",
+            [{"key": key, "value": ""} for key in ADDITIONAL_RESULT_COLUMN_KEYS],
+        )
+    return results
 
 
 def parse_coordinate(value):
@@ -66,6 +253,9 @@ def observation_result_entries(observations, source=None):
     obsid_counts = {}
     for observation in observations:
         obsid_counts[observation.obsid] = obsid_counts.get(observation.obsid, 0) + 1
+    spectral_properties = _spectral_properties_by_observation(
+        {observation.id for observation in observations}
+    )
 
     for observation in observations:
         source_for_observation = source
@@ -95,6 +285,9 @@ def observation_result_entries(observations, source=None):
                 "exposure_ks": round(observation.exposure / 1000.0),
                 "observation_date_iso": observation_date_iso,
                 "source_id": source_for_observation.srcid,
+                "additional_columns": _additional_result_values(
+                    observation, spectral_properties
+                ),
             }
         )
     return results
@@ -200,4 +393,5 @@ def search_context(request):
         radius = float(radius_raw)
     except (TypeError, ValueError):
         radius = 0.1
-    return {"query": query, "radius": radius, "results": search_results(query, radius)}
+    results = complete_additional_result_values(search_results(query, radius))
+    return {"query": query, "radius": radius, "results": results}

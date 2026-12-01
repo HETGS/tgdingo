@@ -6,17 +6,27 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from django.conf import settings
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.views.decorators.http import require_POST
 
 PREVIEW_IMAGE_ROOT = settings.PREVIEW_IMAGE_ROOT
 
 from .forms import GROUPING_PARAMETER, PlotSelectionForm
 from .models import FileRecord, Observation, Source
-from .search_state import remember_search, search_results_url
-from .utils.specta import render_spectral_plot_html
-from .utils.search import search_context
+from .search_state import (
+    remember_search,
+    remember_search_columns,
+    search_results_url,
+    selected_search_columns,
+)
+from .utils.search import (
+    ADDITIONAL_RESULT_COLUMNS,
+    ADDITIONAL_RESULT_COLUMN_KEYS,
+    search_context,
+)
 from .utils.sky_map import sky_map_svg
+from .utils.specta import render_spectral_plot_html
 from .utils.statistics import catalog_statistics
 from .utils.utils import (
     file_record_path,
@@ -78,12 +88,34 @@ def sky_map(request):
 def search_results(request):
     """Render catalog results for the submitted search query."""
     context = search_context(request)
+    selected_columns = selected_search_columns(
+        request, ADDITIONAL_RESULT_COLUMN_KEYS
+    )
+    context["additional_result_columns"] = [
+        {**column, "visible": column["key"] in selected_columns}
+        for column in ADDITIONAL_RESULT_COLUMNS
+    ]
     context["last_search_url"] = search_results_url(
         context["query"], context["radius"]
     )
     response = render(request, "catalog/search_results.html", context)
     if context["query"]:
         remember_search(response, context["query"], context["radius"])
+    return response
+
+
+@require_POST
+def save_search_columns(request):
+    """Persist the optional columns currently shown in the results table."""
+    requested_columns = request.POST.getlist("columns")
+    allowed_columns = set(ADDITIONAL_RESULT_COLUMN_KEYS)
+    columns = list(
+        dict.fromkeys(
+            column for column in requested_columns if column in allowed_columns
+        )
+    )
+    response = JsonResponse({"columns": columns})
+    remember_search_columns(response, columns)
     return response
 
 

@@ -207,7 +207,7 @@ class NaiveUnfoldedPHAPlot(aplot.DataPHAPlot):
 
     def prepare(self, data, stat=None, unit: Literal["photon", "erg"] = "photon"):
 
-        # Some checks I might want ot porting this to Sherpa.
+        # Some checks I might want to port this to Sherpa.
         # For the data here, I know that the ARF is always set.
         # if data.get_specresp() is None:
         #    raise DataErr("noarf", data.name)

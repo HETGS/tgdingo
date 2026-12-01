@@ -34,12 +34,6 @@ export CONDA_MYSQL_PREFIX="/Users/guenther/miniforge3/envs/tgdingo"
   --lc-messages-dir="$CONDA_MYSQL_PREFIX/share/mysql"
 ```
 
-This is the working configuration for this environment. The earlier failures were caused by:
-
-- starting against an uninitialized project-local data directory
-- using the wrong socket path
-- using a stale MySQL process that kept the InnoDB lock
-
 Once it is running, confirm it is reachable:
 
 ```bash
